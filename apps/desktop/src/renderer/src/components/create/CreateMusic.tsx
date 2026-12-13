@@ -17,7 +17,7 @@ import { seedAnalysis } from '../../beatmatch/store'
 import { useMusicJob } from '../../stores/musicJob.store'
 import { tr, trf } from '../../i18n/tr'
 import {
-  DEFAULT_PARAMS, FIXED_GENRES, GENRES, KEYS, LANGUAGES, LAYERS, TIME_SIGNATURES, paramsFromSettings, toRequest,
+  DEFAULT_PARAMS, FIXED_GENRES, GENRES, LOOP_GENRES, KEYS, LANGUAGES, LAYERS, TIME_SIGNATURES, paramsFromSettings, toRequest,
   type MusicParams
 } from './params'
 
@@ -470,8 +470,9 @@ export function CreateMusic(): React.ReactElement {
       const j = Math.floor((s / 233280) * (i + 1));
       [a[i], a[j]] = [a[j], a[i]]
     }
-    return [...FIXED_GENRES, ...a.slice(0, 3)]
-  }, [chipSeed])
+    const rest = a.filter((g) => !LOOP_GENRES.includes(g))
+    return mode === 'loop' ? [...LOOP_GENRES, ...FIXED_GENRES.filter((g) => !LOOP_GENRES.includes(g)), ...rest.slice(0, 2)] : [...FIXED_GENRES, ...a.slice(0, 3)]
+  }, [chipSeed, mode])
 
   // every song lands on bar 1 (so that several songs start together) and is beat matched like any new audio
   const addToProject = useCallback((job: MusicJob) => {
@@ -784,7 +785,7 @@ export function CreateMusic(): React.ReactElement {
             )}
             {p.engine === 'ace-music-flash' && (
               <div style={{ fontSize: 11, color: 'var(--text-muted)', padding: '2px 8px 6px', lineHeight: 1.5 }}>
-                {tr('Made by the ACE Music app on this PC:')} <a href="https://acemusic.ai" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>ACE Music</a>. {tr('Install and start it first.')}
+                {tr('Made by the ACE Music app on this PC:')} <a href="https://acemusic.ai" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>ACE Music</a>. {tr('Works only with an NVIDIA graphics card. Install and start the app first.')}
               </div>
             )}
             {gpuModels.includes(p.engine) && (

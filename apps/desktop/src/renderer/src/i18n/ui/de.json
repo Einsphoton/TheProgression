@@ -2559,7 +2559,7 @@
   "This is your favourite model: Create starts with it. Click to remove the star.": "Das ist dein Favorit: Create startet immer mit diesem Modell. Klick entfernt den Stern.",
   "Make this model your favourite: Create starts with it every time.": "Dieses Modell zum Favoriten machen: Create startet jedes Mal damit.",
   "Made by the ACE Music app on this PC:": "Erzeugt von der ACE-Music-App auf diesem PC:",
-  "Install and start it first.": "Installiere und starte sie zuerst.",
+  "Works only with an NVIDIA graphics card. Install and start the app first.": "Funktioniert nur mit einer NVIDIA-Grafikkarte. Installiere und starte zuerst die App.",
   "Optional song model:": "Optionales Song-Modell:",
   "e.g. drum loop, tight kick and hi-hats, 120 bpm, no vocals": "z. B. Drum-Loop, straffe Kick und Hi-Hats, 120 bpm, kein Gesang"
 }
