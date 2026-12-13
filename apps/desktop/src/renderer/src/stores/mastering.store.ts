@@ -32,6 +32,7 @@ interface MasteringState {
   setMarkers: (path: string, m: Array<{ t: number; name: string }>) => void
   open: (f: MasterFile) => void
   close: (path: string) => void
+  closeAll: () => void
   select: (path: string) => void
   setChain: (c: Chain) => void
   savePreset: (name: string) => void
@@ -67,6 +68,7 @@ export const useMasteringStore = create<MasteringState>()(
         const files = s.files.filter((f) => f.path !== path)
         return { files, current: s.current === path ? (files.at(-1)?.path ?? null) : s.current }
       }),
+      closeAll: () => set({ files: [], current: null }),
       select: (path) => set((s) => ({ current: path, chain: s.chains[path] ?? s.chain })),
       setChain: (chain) => set((s) => ({ chain, chains: s.current ? { ...s.chains, [s.current]: chain } : s.chains })),
       savePreset: (name) => set((s) => ({ presets: { ...s.presets, [name]: get().chain } })),

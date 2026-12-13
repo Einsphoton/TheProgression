@@ -35,9 +35,10 @@ AI Music Studio is free and stays free, made in my spare time. If it saves you t
 
 ## What's new
 
-### New in 1.0.115: VST2 plugins work again
+### New in 1.0.116: Close all songs in Mastering
 
-- **VST2 plugins** (64-bit and 32-bit) no longer take the plugin host down when they are loaded; the sound is clean (before: "The plugin host was stopped", reported in #332).
+- **Mastering → One song:** a **Close all** button closes every open song at once.
+- Since 1.0.115: **VST2 plugins** (64-bit and 32-bit) no longer take the plugin host down when they are loaded; the sound is clean (before: "The plugin host was stopped", reported in #332).
 - Since 1.0.114: **Create → MP3/FLAC and fades** work on PCs without their own ffmpeg: the app fetches one itself.
 - Since 1.0.113: **album mastering:** a **Clear all** button takes every song off the album; long lists (28 songs and more) no longer run the app out of memory.
 - Since 1.0.112: the error log now shows how far a plugin got when it takes the plugin host down (**Feedback → Copy log**), to track down the VST2 crash from #332.

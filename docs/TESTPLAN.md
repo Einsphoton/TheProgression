@@ -1804,3 +1804,9 @@ Mit Mikrofon oder Audio-Interface und MIDI-Keyboard.
 4. Plugin-Fenster schließen und mit „Open“ wieder öffnen, mehrmals.
 5. Mit einem zweiten VST2-Plugin und mit einem 32-bit-VST2-Plugin wiederholen (falls vorhanden); VST3 läuft wie vorher.
 
+## 180. Version 1.0.116: Alle Songs im Mastering schließen
+
+1. Mastering → „Ein Song“: zwei oder mehr Songs öffnen: neben „Öffnen…“ erscheint „Alle schließen“ (bei nur einem Song nicht).
+2. Darauf klicken: alle Tabs sind weg, die Seite ist leer, die Dateien bleiben auf der Platte; „Zuletzt…“ listet sie weiter.
+3. Einen Song wieder öffnen: alles wie vorher (seine Kette ist noch da).
+
