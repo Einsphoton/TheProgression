@@ -47,13 +47,13 @@ ENGINES: list[EngineInfo] = [
                "Best MusicGen quality. Needs a strong GPU.",
                "Weights CC-BY-NC 4.0 (non-commercial only)", False, 600, 16, 16,
                "not practical on a CPU", True, "facebook/musicgen-large"),
-    EngineInfo("ace-music-flash", "ACE Music v1 Flash (through the ACE Music app, NVIDIA / AMD / Apple)", "built-in",
+    EngineInfo("ace-music-flash", "ACE Music v1 Flash (NVIDIA cards only, through the ACE Music app)", "built-in",
                "Songs with vocals in 30 languages, up to 10 minutes, very fast on a modern graphics card. It runs in the "
                "separate ACE Music program (free, https://acemusic.ai): install and start it once, then pick this model "
                "here. AI Music Studio only sends it your style, lyrics and length. Written from the ACE Music API "
                "documentation and not yet tested with the real program: feedback welcome.",
                "ACE Music v1 Flash Community License (free to use; credit \"ACE Music\" with a link to acemusic.ai)",
-               True, 600, 8, 8, "needs a graphics card with 8 GB or more", True, "ACE-Music/ACE-Music-V1-Flash",
+               True, 600, 8, 8, "needs an NVIDIA graphics card with 8 GB or more", True, "ACE-Music/ACE-Music-V1-Flash",
                "Install the ACE Music app from https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/latest and start it."),
     EngineInfo("stable-audio-open", "Stable Audio Open (1.1B)", "planned",
                "Sound effects, loops and short music up to 47 s. Needs a free Hugging Face account to accept the licence.",
@@ -160,7 +160,7 @@ def rate(e: EngineInfo, m: Machine) -> dict:
         if st["running"]:
             status, why = "ready", f"The ACE Music service is running (version {st['version'] or '?'})."
         else:
-            status, why = "slow", "The ACE Music app is not running: install it (link in the description), start it, then pick this model."
+            status, why = "slow", "Works only with an NVIDIA graphics card: it needs the ACE Music app, which is not running here."
         d = asdict(e)
         d.update(status=status, reason=why, usable=True, accel="", installed=st["running"])
         return d

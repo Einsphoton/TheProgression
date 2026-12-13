@@ -92,7 +92,7 @@ def generate(song: dict, out_wav: str, on_stage=None, cancelled=None, poll: floa
     """Make one song and save it as a WAV file. Returns its length in seconds."""
     base = find_service()
     if not base:
-        raise AceMusicError("ACE Music is not running. Start the ACE Music app (it starts its service), then try again.")
+        raise AceMusicError("ACE Music is not running. This model works only with an NVIDIA graphics card and the ACE Music app (https://acemusic.ai): start that app (it starts its service), then try again. On AMD or Intel cards use the other models.")
     say = on_stage or (lambda st, tx: None)
     say("render", "ACE Music: starting the song")
     made = _json(base + "/api/sessions", _request_body(song))
