@@ -106,6 +106,24 @@ jobs:
           $abi = Get-ChildItem "$env:RUNNER_TEMP/phbuild" -Recurse -Filter AMSVst2Abi.exe | Select-Object -First 1
           if ($abi) { & $abi.FullName } else { Write-Warning "AMSVst2Abi.exe not built" }
 
+      - name: Node 22 for the VST2 test (global WebSocket)
+        if: needs.changes.outputs.host == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: VST2 end-to-end test with a real VST2 DLL (#332)
+        if: needs.changes.outputs.host == 'true'
+        shell: pwsh
+        continue-on-error: false
+        run: |
+          if (-not (Test-Path "$env:RUNNER_TEMP/FST")) { Write-Host "no FST"; exit 0 }
+          cmake --build "$env:RUNNER_TEMP/phbuild" --config Release --target AMSTestVst2
+          $dll = Get-ChildItem "$env:RUNNER_TEMP/phbuild" -Recurse -Filter "AMS Test VST2.dll" | Select-Object -First 1
+          if (-not $dll) { throw "test VST2 dll not built" }
+          node packages/plugin-host/test/e2e-vst2.mjs packages/plugin-host/dist/ams-plugin-host.exe $dll.Directory.FullName
+          Write-Host "node exit code: $LASTEXITCODE"
+
       - name: Build
         run: pnpm build
 

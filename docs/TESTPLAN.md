@@ -1796,3 +1796,11 @@ Mit Mikrofon oder Audio-Interface und MIDI-Keyboard.
 2. Create mit Fade-in/Fade-out: der Song hat die Fades.
 3. Library → Export als MP3: funktioniert.
 
+## 179. Version 1.0.115: VST2-Plugins
+
+1. Einstellungen → Plugins: einen Ordner mit einem VST2-Plugin (z. B. Unlimited von Sonic Anomaly, 64-bit .dll) hinzufügen, „Search for plugins“: das Plugin steht in der Liste (Format VST2).
+2. Studio: Audiospur, + Effect… → das VST2-Plugin: es wird geladen, das Fenster geht auf, die App meldet NICHT „Der Plugin-Host wurde beendet“.
+3. Song abspielen: der Klang ist sauber, nicht verzerrt oder stotternd; mit dem Plugin an/aus (⏻) gegenhören.
+4. Plugin-Fenster schließen und mit „Open“ wieder öffnen, mehrmals.
+5. Mit einem zweiten VST2-Plugin und mit einem 32-bit-VST2-Plugin wiederholen (falls vorhanden); VST3 läuft wie vorher.
+

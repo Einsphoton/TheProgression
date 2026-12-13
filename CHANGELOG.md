@@ -3,6 +3,12 @@
 What changed in each version of AI Music Studio. The release workflow puts the section of the released version
 on its GitHub release page, so every version needs a `## <version>` section here before it is released.
 
+## 1.0.115
+
+### Fixed
+
+- **VST2 plugins no longer crash the plugin host:** every VST2 plugin took the host down while it was loading ("The plugin host was stopped"), and the sound could stutter. The cause was in how the host talked to VST2 plugins about their speaker layout (a too-small buffer corrupted the host's memory). VST3 plugins were not affected. Found with the logs of #332, thank you!
+
 ## 1.0.114
 
 ### Fixed
