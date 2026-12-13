@@ -128,3 +128,9 @@ if(AMS_BUILD_TEST_PLUGIN)
   target_compile_definitions(AMSTestArp PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
   target_link_libraries(AMSTestArp PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
 endif()
+
+# Windows only: a test VST2 effect (VST 2.4 binary interface, no SDK) for test/e2e-vst2.mjs: the host's VST2 hosting
+if(WIN32 AND AMS_VST2)
+  add_library(AMSTestVst2 MODULE EXCLUDE_FROM_ALL test/TestVst2.cpp)
+  set_target_properties(AMSTestVst2 PROPERTIES OUTPUT_NAME "AMS Test VST2" PREFIX "")
+endif()
