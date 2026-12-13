@@ -37,6 +37,7 @@ Make songs and loops with AI on your own PC. Three modes at the top right: **Sim
 | AudioLDM 2, MusicLDM | short instrumental clips (research models) |
 | DiffRhythm 1.2 (experimental) | songs with vocals in one step, NVIDIA 8 GB+ only |
 
+- **Loops and sounds from a prompt (idea by Bernd, #370):** switch to **⟳ Loops** and describe the loop, for example `drum loop, tight kick and hi-hats, 120 bpm, no vocals` or `warm bass line, 90 bpm, minor`; choose 1 to 16 bars. The loop repeats without a gap (copy it with Ctrl+D in the Studio). MusicGen small makes it, also on AMD/Intel cards (about 2.5 minutes for 15 seconds on an older AMD card). Single one-shot sounds (one kick, one snare) are planned for later.
 - **Instrumental** (next to *Lyrics*): no singing. The prompt then also says "no vocals, no singing, no voice, no choir" and the negative prompt lists vocals, singing, choir, vocal chops and rap. That is a strong hint, not a guarantee: if a voice still sneaks in, split it off with the [[Stem Splitter]] (*Vocals + Instrumental*).
 - **The "?":** next to every control there is a small **?**; a click opens a short explanation of the setting (what it does, what lower or higher values mean), a click elsewhere or Esc closes it.
 - **Compute:** automatic, graphics card or processor (for models that can use the graphics card).

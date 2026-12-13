@@ -35,9 +35,10 @@ AI Music Studio is free and stays free, made in my spare time. If it saves you t
 
 ## What's new
 
-### New in 1.0.118: ACE Music v1 Flash
+### New in 1.0.119: Loops from a prompt, with an example
 
-- **Create → Model → ACE Music v1 Flash:** songs with vocals through the free [ACE Music](https://acemusic.ai) app running on your PC (graphics card with 8 GB or more). Install and start that app, then pick the model.
+- **Create → Loops:** the style field shows a loop example, and the wiki explains loops from a prompt (idea by Bernd).
+- Since 1.0.118: **Create → Model → ACE Music v1 Flash:** songs with vocals through the free [ACE Music](https://acemusic.ai) app running on your PC (graphics card with 8 GB or more). Install and start that app, then pick the model.
 - Since 1.0.117: **Album mastering:** the export folder is remembered and each album goes into its own subfolder; a new tick **Even out automatically before export** does the evening out by itself.
 - Since 1.0.116: **Mastering → One song:** a **Close all** button closes every open song at once.
 - Since 1.0.115: **VST2 plugins** (64-bit and 32-bit) no longer take the plugin host down when they are loaded; the sound is clean (before: "The plugin host was stopped", reported in #332).

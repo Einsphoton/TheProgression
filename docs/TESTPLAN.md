@@ -1826,3 +1826,9 @@ Mit Mikrofon oder Audio-Interface und MIDI-Keyboard.
 3. Einstellungen → Über: Zeile „Optionales Song-Modell: ACE Music …“ mit Link.
 4. Andere Modelle und Loops: Song erzeugen wie bisher (Regressionstest).
 5. Nur mit NVIDIA-Karte und installierter ACE-Music-App (topcheese, #365): Song mit Text und ohne Text erzeugen; Status „runs well“, Song landet in der Bibliothek, Modellname „ACE Music v1 Flash“.
+
+## 183. Version 1.0.119: Loops-Beispiel
+
+1. Create → „⟳ Loops“ wählen: das leere Stilfeld zeigt „z. B. Drum-Loop, straffe Kick und Hi-Hats, 120 bpm, kein Gesang“.
+2. Zu „Simple“ oder „Studio“ wechseln: der Platzhalter ist wieder der Song-Beispieltext (Deep House).
+3. Optional: den Beispieltext als Loop (2 Takte) erzeugen: er wiederholt sich ohne Lücke.

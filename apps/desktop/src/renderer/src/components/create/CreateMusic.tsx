@@ -701,7 +701,7 @@ export function CreateMusic(): React.ReactElement {
             </div>
             <textarea ref={promptRef} value={p.prompt} onChange={(e) => set('prompt', e.target.value)} rows={2}
               title={tr("A description of the music: genre, mood, instruments, tempo.")}
-              placeholder={tr("e.g. deep house, warm bass, dreamy pads, 122 bpm")}
+              placeholder={loopMode ? tr("e.g. drum loop, tight kick and hi-hats, 120 bpm, no vocals") : tr("e.g. deep house, warm bass, dreamy pads, 122 bpm")}
               style={{ ...full, ...lcdText, resize: 'vertical', minHeight: 46 }} />
             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
               {chips.map((g) => (

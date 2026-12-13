@@ -3,6 +3,12 @@
 What changed in each version of AI Music Studio. The release workflow puts the section of the released version
 on its GitHub release page, so every version needs a `## <version>` section here before it is released.
 
+## 1.0.119
+
+### New
+
+- **Create → Loops:** the style field now shows a loop example ("drum loop, tight kick and hi-hats, 120 bpm, no vocals"), and the wiki describes how to make loops from a prompt. Idea by Bernd (#370).
+
 ## 1.0.118
 
 ### New
