@@ -1832,3 +1832,8 @@ Mit Mikrofon oder Audio-Interface und MIDI-Keyboard.
 1. Create → „⟳ Loops“ wählen: das leere Stilfeld zeigt „z. B. Drum-Loop, straffe Kick und Hi-Hats, 120 bpm, kein Gesang“.
 2. Zu „Simple“ oder „Studio“ wechseln: der Platzhalter ist wieder der Song-Beispieltext (Deep House).
 3. Optional: den Beispieltext als Loop (2 Takte) erzeugen: er wiederholt sich ohne Lücke.
+
+## 184. Version 1.0.120: Loop-Genres
+
+1. Create → „⟳ Loops“: unter dem Stilfeld stehen als erste Knöpfe house, tech house, trance, ambient, downbeat (danach techno, rock … ). Ein Klick hängt das Genre an den Stil an.
+2. „Simple“ / „Studio“: die Genre-Knöpfe sind wie vorher (techno, rock, pop …).
