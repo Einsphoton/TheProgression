@@ -1,7 +1,7 @@
 // What a Library song was made with, as short lines for the details panel ("Settings"): label, value.
 // `settings` is the Create music settings saved with the song (since 1.0.8).
 const ENGINE_NAME: Record<string, string> = {
-  'ace-step': 'ACE-Step v1 (3.5B)', 'ace-step-1.5': 'ACE-Step 1.5 Turbo', 'ace-step-cpp': 'ACE-Step 1.5 Turbo (fast)', 'ace-step-cpp-xl': 'ACE-Step 1.5 XL Turbo (fast)',
+  'ace-step': 'ACE-Step v1 (3.5B)', 'ace-step-1.5': 'ACE-Step 1.5 Turbo', 'ace-step-cpp': 'ACE-Step 1.5 Turbo (fast)', 'ace-step-cpp-xl': 'ACE-Step 1.5 XL Turbo (fast)', 'ace-music-flash': 'ACE Music v1 Flash',
   'musicgen-small': 'MusicGen small', 'musicgen-medium': 'MusicGen medium', 'musicgen-large': 'MusicGen large',
 }
 
@@ -11,7 +11,7 @@ export function settingLines(s: Record<string, unknown>): Array<[string, string]
   const engine = str('engine')
   if (engine) out.push(['Model', ENGINE_NAME[engine] ?? engine])
   // the Turbo engine always renders with 8 steps: the slider value would be misleading there
-  if (typeof s.steps === 'number' && engine !== 'ace-step-1.5') out.push(['Steps', String(s.steps)])
+  if (typeof s.steps === 'number' && engine !== 'ace-step-1.5' && engine !== 'ace-music-flash') out.push(['Steps', String(s.steps)])
   if (str('duration')) out.push(['Length', `${str('duration')} s`])
   if (str('bpm')) out.push(['Tempo', `${str('bpm')} BPM`])
   if (str('key')) out.push(['Key', str('key')])

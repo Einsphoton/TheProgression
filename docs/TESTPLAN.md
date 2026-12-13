@@ -1818,3 +1818,11 @@ Mit Mikrofon oder Audio-Interface und MIDI-Keyboard.
 4. „Ändern…“ wählt einen anderen Basisordner; die App neu starten: er ist noch da.
 5. Haken „Vor dem Export automatisch angleichen“: der Export gleicht das Album erst an (Fortschritt „Evening out the album“) und schreibt dann die Dateien; der Haken bleibt nach einem Neustart gesetzt. Ohne Haken: Verhalten wie vorher.
 
+
+## 182. Version 1.0.118: ACE Music v1 Flash
+
+1. Create: in der Modell-Liste steht „ACE Music v1 Flash“. Ohne laufende ACE-Music-App steht dahinter „slow here“, der Tooltip erklärt die Installation. Die App stürzt nicht ab.
+2. Modell wählen: unter der Liste steht „Erzeugt von der ACE-Music-App auf diesem PC: ACE Music“ (Link öffnet acemusic.ai im Browser). Die Zeile „Steps“ ist bei diesem Modell weg.
+3. Einstellungen → Über: Zeile „Optionales Song-Modell: ACE Music …“ mit Link.
+4. Andere Modelle und Loops: Song erzeugen wie bisher (Regressionstest).
+5. Nur mit NVIDIA-Karte und installierter ACE-Music-App (topcheese, #365): Song mit Text und ohne Text erzeugen; Status „runs well“, Song landet in der Bibliothek, Modellname „ACE Music v1 Flash“.
