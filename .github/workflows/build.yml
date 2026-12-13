@@ -112,23 +112,15 @@ jobs:
         with:
           node-version: 22
 
-      - name: VST2 end-to-end test with a real VST2 DLL (diagnostic for #332)
+      - name: VST2 end-to-end test with a real VST2 DLL (#332)
         if: needs.changes.outputs.host == 'true'
         shell: pwsh
-        continue-on-error: true
+        continue-on-error: false
         run: |
           if (-not (Test-Path "$env:RUNNER_TEMP/FST")) { Write-Host "no FST"; exit 0 }
           cmake --build "$env:RUNNER_TEMP/phbuild" --config Release --target AMSTestVst2
           $dll = Get-ChildItem "$env:RUNNER_TEMP/phbuild" -Recurse -Filter "AMS Test VST2.dll" | Select-Object -First 1
           if (-not $dll) { throw "test VST2 dll not built" }
-          Write-Host "--- fst.h zero-sized arrays"
-          $fh = Get-ChildItem "$env:RUNNER_TEMP/FST" -Recurse -Filter fst.h | Select-Object -First 1
-          $lines = Get-Content $fh.FullName
-          foreach ($r in @(@(520,556),@(630,645))) { for ($i=$r[0]; $i -le $r[1]; $i++) { Write-Host ("fst.h:{0}: {1}" -f $i, $lines[$i-1]) } }
-          Select-String -Path $fh.FullName -Pattern "\[\s*\]" | ForEach-Object { Write-Host ("ARR {0}: {1}" -f $_.LineNumber, $_.Line) }
-          Write-Host "--- scan-one of the test DLL (what the host sees)"
-          & packages/plugin-host/dist/ams-plugin-host.exe --scan-one VST $dll.FullName 2>&1 | Out-String | Write-Host
-          Write-Host "scan-one exit code: $LASTEXITCODE"
           node packages/plugin-host/test/e2e-vst2.mjs packages/plugin-host/dist/ams-plugin-host.exe $dll.Directory.FullName
           Write-Host "node exit code: $LASTEXITCODE"
 
