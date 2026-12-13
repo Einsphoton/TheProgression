@@ -46,10 +46,10 @@ export function EngineConnections(): React.ReactElement {
       </label>
       <label>
         YuE2
-        <input aria-label="YuE2" type="url" placeholder="http://127.0.0.1:8092" value={values?.yue2 ?? ''}
+        <input aria-label="YuE2" type="url" placeholder="http://127.0.0.1:8087" value={values?.yue2 ?? ''}
           disabled={!values || busy} onChange={(event) => setValues((current) => current && { ...current, yue2: event.target.value })} />
       </label>
-      <p>{tr('YuE2 requires a compatible service with access to the YuE2 model.')}</p>
+      <p>{tr('Start yue2.cpp with the YuE2 weights, then enter its service URL.')}</p>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
         <button className="btn btn-primary" disabled={!values || busy} type="submit">{tr('Save and check')}</button>
         <span role="status">{message}</span>

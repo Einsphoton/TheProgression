@@ -2477,7 +2477,7 @@
 "Save and check": "保存并检查",
 "Start the core backend to configure engine connections.": "请启动核心后端，再配置引擎连接。",
 "Saved. No external engine answered.": "已保存。目前没有外部引擎响应。",
-"YuE2 requires a compatible service with access to the YuE2 model.": "YuE2 需要可调用该模型的兼容服务。",
+"Start yue2.cpp with the YuE2 weights, then enter its service URL.": "加载 YuE2 权重并启动 yue2.cpp 后，填写服务地址。",
 "Set a service URL in Settings → AI Engines.": "在「设置 → AI 引擎」中填写服务地址。",
 "Check the service and its URL in Settings → AI Engines.": "请检查服务是否运行，以及「设置 → AI 引擎」中的地址。"
 }

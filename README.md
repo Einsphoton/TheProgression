@@ -21,7 +21,7 @@ The Progression 是基于 [AI Music Studio](https://github.com/pierrecinema/ai-m
 
 - **ACE-Step 1.5** 在「设置 → AI 引擎」安装核心后端和 ACE-Step 1.5。首次使用会下载模型。
 - **ACE Music V1 Flash** 按[引擎项目](https://github.com/ACE-Music/ACE-Music-V1-Flash)的说明安装并执行 `acemusic service start`，或者用 `acemusic serve --port 23765` 启动。在「设置 → AI 引擎 → 外部音乐引擎」填写服务地址并检查连接。默认地址是 `http://127.0.0.1:23765`。Windows 也可以连接另一台运行 Flash 的机器。
-- **YuE2** 的选择器和连接器已经预留。需要能运行真正 YuE2 的服务，并实现[本项目的连接协议](docs/progression-engines.md)。没有连接时，模型会显示服务不可用。
+- **YuE2** 直接连接加载了 YuE2 权重的 yue2.cpp 服务。默认地址为 `http://127.0.0.1:8087`，具体命令见 [YuE2 连接说明](docs/progression-engines.md)。
 
 ## 开发与打包
 

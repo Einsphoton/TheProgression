@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -72,6 +73,48 @@ class EngineConnectionsTest(unittest.TestCase):
         transport = lambda _: httpx.Response(200, json={"model": "yue", "ready": True})
         with patch.object(engines, "_client", return_value=self.client(transport)):
             self.assertFalse(engines.readiness(engines.YUE2, "http://engine.local")[0])
+
+    def test_yue2_cpp_submits_prompt_and_extracts_only_the_wav_part(self):
+        audio_bytes = b"RIFF\x00\x01WAVE\r\n"
+        requests = []
+
+        def handle(request):
+            requests.append((request.method, request.url.path))
+            if request.url.path == "/health":
+                return httpx.Response(200, json={"status": "ok"})
+            if request.url.path == "/props":
+                return httpx.Response(200, json={
+                    "model": "YuE2-3B-Q5_K_M.gguf", "vae": "YuE2-Vae-F32.gguf",
+                    "sample_rate": 48000, "frame_rate": 25,
+                    "defaults": {"cot": "full", "lm_seed": -1, "output_format": "mp3", "semantic_sampling": {}},
+                })
+            if request.url.path == "/synth":
+                self.assertEqual(json.loads(request.content), {
+                    "style": "ambient piano, instrumental", "lyrics": "", "duration": 12,
+                    "seed": 7, "lm_seed": 7, "output_format": "wav24",
+                })
+                return httpx.Response(200, json={"id": "song-3"})
+            self.assertEqual(request.url.params["id"], "song-3")
+            if "result" not in request.url.params:
+                return httpx.Response(200, json={"status": "done"})
+            return httpx.Response(200, headers={"content-type": 'multipart/mixed; boundary="test"'}, content=(
+                b"--test\r\nContent-Type: application/json\r\n\r\n{}\r\n"
+                b"--test\r\nContent-Type: audio/wav\r\n\r\n" + audio_bytes + b"\r\n"
+                b"--test\r\nContent-Type: application/octet-stream\r\n\r\nlatent\r\n"
+                b"--test--\r\n"
+            ))
+
+        with tempfile.TemporaryDirectory() as root, \
+                patch.object(engines, "_client", return_value=self.client(handle)):
+            audio = Path(root) / "take.wav"
+            seed = engines.render(engines.YUE2, "http://engine.local", {
+                "seed": 7, "duration": 12, "prompt": "ambient piano", "lyrics": "", "instrumental": True,
+            }, audio, lambda _: None, lambda: None)
+            self.assertEqual(seed, 7)
+            self.assertEqual(audio.read_bytes(), audio_bytes)
+            self.assertEqual(requests, [
+                ("GET", "/health"), ("GET", "/props"), ("POST", "/synth"), ("GET", "/job"), ("GET", "/job"),
+            ])
 
     @staticmethod
     def client(handle, path=""):

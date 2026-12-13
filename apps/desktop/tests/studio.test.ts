@@ -879,12 +879,15 @@ check('plugins: null and nameless entries are left out', cleanPlugins([null, { i
 {
   const win = pluginFolders('win32', '/home/andy')
   const lin = pluginFolders('linux', '/home/andy')
+  const mac = pluginFolders('darwin', '/Users/andy')
   check('plugin folders: Windows keeps Program Files, the 32-bit entries included',
     win.some((f) => f.includes('Common Files\\VST3')) && win.some((f) => f.includes('(x86)')))
   check('plugin folders: Linux lists the places JUCE looks in itself',
     lin.includes('/usr/lib/vst3') && lin.includes('/usr/local/lib/vst3') && lin.includes('/home/andy/.vst3'))
   check('plugin folders: every Linux path is absolute (the host drops the others)',
     lin.every((f) => f.startsWith('/')))
+  check('plugin folders: macOS includes the user and system VST3 folders',
+    mac.includes('/Users/andy/Library/Audio/Plug-Ins/VST3') && mac.includes('/Library/Audio/Plug-Ins/VST3'))
   check('plugin folders: no path of the other system leaks in',
     lin.every((f) => !f.includes('Program Files')) && win.every((f) => !f.startsWith('/')))
 }

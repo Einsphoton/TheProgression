@@ -4,7 +4,7 @@
 // The Linux entries are the ones JUCE looks in itself (juce_VST3PluginFormat.cpp:4041,
 // juce_VSTPluginFormat.cpp:3645) and they are absolute: the host drops every path that is not.
 import { homedir } from 'os'
-import { join } from 'path'
+import { posix } from 'path'
 import { isWindows } from './platform'
 
 export function pluginFolders(platform: string = process.platform, home: string = homedir()): string[] {
@@ -23,8 +23,15 @@ export function pluginFolders(platform: string = process.platform, home: string 
       'C:\\Program Files (x86)\\Common Files\\Steinberg\\VST2'
     ]
   }
+  if (platform === 'darwin') {
+    const audioPlugins = 'Library/Audio/Plug-Ins'
+    return [
+      posix.join(home, audioPlugins, 'VST3'), `/${audioPlugins}/VST3`,
+      posix.join(home, audioPlugins, 'VST'), `/${audioPlugins}/VST`
+    ]
+  }
   return [
-    join(home, '.vst3'), '/usr/lib/vst3', '/usr/local/lib/vst3',
-    join(home, '.vst'), '/usr/lib/vst', '/usr/local/lib/vst'
+    posix.join(home, '.vst3'), '/usr/lib/vst3', '/usr/local/lib/vst3',
+    posix.join(home, '.vst'), '/usr/lib/vst', '/usr/local/lib/vst'
   ]
 }
