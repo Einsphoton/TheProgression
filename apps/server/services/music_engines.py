@@ -159,10 +159,14 @@ def rate(e: EngineInfo, m: Machine) -> dict:
         st = acemusic_ext.status()
         if st["running"]:
             status, why = "ready", f"The ACE Music service is running (version {st['version'] or '?'})."
+        elif not m.cuda:
+            status = "unavailable"
+            why = ("Works only with an NVIDIA graphics card (through the ACE Music app). "
+                   + (f"This PC has {m.best_gpu.name}." if m.best_gpu else "No dedicated graphics card found."))
         else:
-            status, why = "slow", "Works only with an NVIDIA graphics card: it needs the ACE Music app, which is not running here."
+            status, why = "slow", "It needs the ACE Music app, which is not running here: install and start it, then pick this model."
         d = asdict(e)
-        d.update(status=status, reason=why, usable=True, accel="", installed=st["running"])
+        d.update(status=status, reason=why, usable=status != "unavailable", accel="", installed=st["running"] or status != "unavailable")
         return d
     gpu_note = ""
     if e.id == "musicgen-small" and dml_python() is not None and status != "unavailable":

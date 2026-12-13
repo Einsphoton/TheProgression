@@ -3,6 +3,12 @@
 What changed in each version of AI Music Studio. The release workflow puts the section of the released version
 on its GitHub release page, so every version needs a `## <version>` section here before it is released.
 
+## 1.0.121
+
+### Fixed
+
+- **ACE Music v1 Flash** is now greyed out in the Model list on PCs without an NVIDIA graphics card (like DiffRhythm), with the reason in the tooltip. On NVIDIA PCs it stays selectable.
+
 ## 1.0.120
 
 ### New
