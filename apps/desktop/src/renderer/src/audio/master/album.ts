@@ -67,3 +67,8 @@ export function adjustChain(chain: Chain, dLouder: number, dLow = 0, dHigh = 0):
 
 /** "01 - Title": the file name of a song on the album */
 export const albumFileName = (index: number, name: string): string => `${String(index + 1).padStart(2, '0')} - ${name}`
+
+/** the subfolder of an album: its name without the characters Windows does not allow in a folder name ("Album" if empty) */
+export const albumFolderName = (title: string): string =>
+  // eslint-disable-next-line no-control-regex
+  (title ?? '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').trim().replace(/[. ]+$/, '') || 'Album'

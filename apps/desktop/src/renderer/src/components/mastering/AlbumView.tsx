@@ -8,7 +8,7 @@ import { api } from '../../lib/api'
 import { defaultChain, renderChain, TARGETS, type Chain } from '../../audio/master/chain'
 import { analyze } from '../../audio/master/dsp'
 import { applyEdits } from '../../audio/master/edit'
-import { adjustChain, albumFileName, planLoudness, planTone, toneOf } from '../../audio/master/album'
+import { adjustChain, albumFileName, albumFolderName, planLoudness, planTone, toneOf } from '../../audio/master/album'
 import { encodeWavFloat } from '../../audio/wav'
 import { useMasteringStore, type MasterFile } from '../../stores/mastering.store'
 import { chansOf, decodeFile, editsByPath } from './masterFiles'
@@ -207,7 +207,7 @@ export function AlbumView({ target, onTarget, onOpenSong }: { target: string; on
 
   // even the album out: tone first (gently, half way to the album's average), then loudness in two rounds (the
   // limiter makes "Louder" not exactly 1:1), each song's own chain is changed
-  const evenOut = (): Promise<void> => run(async () => {
+  const evenOutCore = async (): Promise<Record<string, Chain>> => {
     let cs: Record<string, Chain> = Object.fromEntries(songs.map((s) => [s.path, chainOf(s.path)]))
     let { m, tones } = await measureAll(cs)
     if (album.tone) {
@@ -223,7 +223,9 @@ export function AlbumView({ target, onTarget, onOpenSong }: { target: string; on
       ;({ m } = await measureAll(cs))
     }
     for (const s of songs) setChainFor(s.path, cs[s.path])
-  })
+    return cs
+  }
+  const evenOut = (): Promise<void> => run(async () => { await evenOutCore() })
 
   /** a piece of a song through its chain: only these seconds are rendered (with a few seconds before, so the
    *  compressor and limiter have settled), which is fast also for long songs */
@@ -340,8 +342,15 @@ export function AlbumView({ target, onTarget, onOpenSong }: { target: string; on
   // export: every song through its chain as "01 - Title", and the whole album as one file if wanted
   const [whole, setWhole] = useState(true)
   const exportAll = (): Promise<void> => run(async () => {
-    const folder = await window.api.dialog.pickFolder(tr('Folder for the album'))
-    if (!folder) return
+    // the folder: the remembered base folder (asked once) + a subfolder named after the album
+    let root = album.exportRoot ?? ''
+    if (!root) {
+      root = (await window.api.dialog.pickFolder(tr('Folder for the albums (each album gets its own subfolder)'))) ?? ''
+      if (!root) return
+      setAlbum({ exportRoot: root })
+    }
+    const folder = root.replace(/[\\/]+$/, '') + (root.includes('\\') ? '\\' : '/') + albumFolderName(album.title)
+    const evened = album.autoEven && songs.length > 1 ? await evenOutCore() : null
     const out = loadOutput(album.title || 'Album')
     const outputs = out.formats.map((f) => ({ ...f, sampleRate: out.sampleRate }))
     const temps: string[] = []
@@ -350,7 +359,7 @@ export function AlbumView({ target, onTarget, onOpenSong }: { target: string; on
       if (stopRef.current) throw new Error(tr('Stopped.'))
       const s = songs[i]
       setBusy(trf('Rendering {n} of {total}: {name}', { n: i + 1, total: songs.length, name: s.name })); await later()
-      const rendered = await renderChain(await songBuffer(s.path), chainOf(s.path))
+      const rendered = await renderChain(await songBuffer(s.path), evened?.[s.path] ?? chainOf(s.path))
       const tmp = await window.api.files.saveTemp(encodeWavFloat(rendered), `album-${Date.now()}-${i}.wav`)
       temps.push(tmp)
       const meta = { ...out.meta, title: s.name, album: album.title || out.meta.album, artist: album.artist || out.meta.artist, track: String(i + 1) }
@@ -465,6 +474,14 @@ export function AlbumView({ target, onTarget, onOpenSong }: { target: string; on
             <label style={{ display: 'flex', alignItems: 'center', gap: 5 }} title={tr('Lows and highs are brought half way to the album average (at most 3 dB), so no song sticks out as much duller or brighter.')}>
               <input type="checkbox" checked={album.tone} onChange={(e) => setAlbum({ tone: e.target.checked })} />{tr('Even out lows and highs too')}
             </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 5 }} title={tr('Every export first evens the album out by itself (loudness and tone, as with "Even out the album"), so you do not have to press it each time.')}>
+              <input type="checkbox" checked={!!album.autoEven} onChange={(e) => setAlbum({ autoEven: e.target.checked })} />{tr('Even out automatically before export')}
+            </label>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 5 }} title={tr('Albums are exported into a subfolder of this folder, named after the album.')}>
+              {tr('Export folder')}:
+              <span className="truncate" style={{ maxWidth: 260, color: album.exportRoot ? 'var(--text-secondary)' : 'var(--orange)' }}>{album.exportRoot || tr('asked at the first export')}</span>
+              <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={async () => { const f = await window.api.dialog.pickFolder(tr('Folder for the albums (each album gets its own subfolder)')); if (f) setAlbum({ exportRoot: f }) }}>{tr('Change…')}</button>
+            </span>
           </div>
         </div>
       )}

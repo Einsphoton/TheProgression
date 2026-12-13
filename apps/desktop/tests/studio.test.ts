@@ -24,7 +24,7 @@ import { buildMultiBank } from '../src/renderer/src/audio/soundbank'
 import { cleanPlugins } from '../src/renderer/src/lib/pluginList'
 import { lowSpaceMessage, torchSpaceNeededGb } from '../src/main/diskSpace'
 import { fitIssueUrl, issueTitle, recentCrashEntries, redactPaths, tailLines } from '../src/renderer/src/lib/issueReport'
-import { adjustChain, albumFileName, planLoudness, planTone, toneOf } from '../src/renderer/src/audio/master/album'
+import { adjustChain, albumFileName, albumFolderName, planLoudness, planTone, toneOf } from '../src/renderer/src/audio/master/album'
 import { defaultChain, slotDefaults, GEQ_FREQS } from '../src/renderer/src/audio/master/chain'
 import { biquadDb } from '../src/renderer/src/audio/master/biquadMag'
 import { eqCurveDb, fitGeq, geqCurveDb } from '../src/renderer/src/audio/master/eqMath'
@@ -649,6 +649,7 @@ check('plugins: null and nameless entries are left out', cleanPlugins([null, { i
   const hiSine = new Float32Array(n).map((_, i) => Math.sin(2 * Math.PI * 9000 * i / sr))
   const a1 = toneOf([lowSine, lowSine], sr), a2 = toneOf([hiSine, hiSine], sr)
   check('album: tone measures lows and highs', a1.low > a2.low + 10 && a2.high > a1.high + 10, JSON.stringify([a1, a2]))
+  check('album: folder name', albumFolderName('My: Album?') === 'My Album' && albumFolderName('  ') === 'Album' && albumFolderName('Blues Rock 2.') === 'Blues Rock 2' && albumFolderName('A/B') === 'AB')
   check('album: file names', albumFileName(0, 'Intro') === '01 - Intro' && albumFileName(11, 'X') === '12 - X')
 }
 
