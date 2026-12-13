@@ -96,6 +96,16 @@ jobs:
           Copy-Item $exe32.FullName packages/plugin-host/dist/ams-plugin-host32.exe -Force
           Get-Item packages/plugin-host/dist/ams-plugin-host32.exe | Select-Object Name, Length
 
+      - name: Check the VST2 header layout (diagnostic)
+        if: needs.changes.outputs.host == 'true'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          if (-not (Test-Path "$env:RUNNER_TEMP/FST")) { Write-Host "no FST"; exit 0 }
+          cmake --build "$env:RUNNER_TEMP/phbuild" --config Release --target AMSVst2Abi
+          $abi = Get-ChildItem "$env:RUNNER_TEMP/phbuild" -Recurse -Filter AMSVst2Abi.exe | Select-Object -First 1
+          if ($abi) { & $abi.FullName } else { Write-Warning "AMSVst2Abi.exe not built" }
+
       - name: Build
         run: pnpm build
 
