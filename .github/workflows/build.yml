@@ -121,6 +121,10 @@ jobs:
           cmake --build "$env:RUNNER_TEMP/phbuild" --config Release --target AMSTestVst2
           $dll = Get-ChildItem "$env:RUNNER_TEMP/phbuild" -Recurse -Filter "AMS Test VST2.dll" | Select-Object -First 1
           if (-not $dll) { throw "test VST2 dll not built" }
+          Write-Host "--- scan-one of the test DLL (what the host sees)"
+          & packages/plugin-host/dist/ams-plugin-host.exe --scan-one VST $dll.FullName 2>&1 | Out-String | Write-Host
+          Write-Host "scan-one exit code: $LASTEXITCODE"
+          dumpbin /exports $dll.FullName 2>&1 | Select-String "VSTPluginMain|main" | Out-String | Write-Host
           node packages/plugin-host/test/e2e-vst2.mjs packages/plugin-host/dist/ams-plugin-host.exe $dll.Directory.FullName
           Write-Host "node exit code: $LASTEXITCODE"
 
