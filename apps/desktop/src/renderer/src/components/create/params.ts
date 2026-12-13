@@ -136,8 +136,8 @@ export const DEFAULT_PARAMS: MusicParams = {
 // always shown under the style field
 export const FIXED_GENRES = ['techno', 'rock', 'pop', 'edm', 'soul', 'jazz', 'metal', 'country', 'latin']
 
-// extra genres shown first in the Loops mode (owner, 1.0.119)
-export const LOOP_GENRES = ['house', 'tech house', 'trance', 'ambient', 'downbeat']
+// genres shown first in every mode (owner, 1.0.122)
+export const FIRST_GENRES = ['house', 'tech house', 'trance', 'ambient', 'downbeat']
 
 export const GENRES = [
   'grunge', 'trance', 'afro-cuban jazz', 'cape verdean', 'garage', 'acoustic rock', 'deep house',

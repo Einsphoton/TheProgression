@@ -1842,3 +1842,7 @@ Mit Mikrofon oder Audio-Interface und MIDI-Keyboard.
 
 1. Create → Modell-Liste: „ACE Music v1 Flash“ ist grau und nicht wählbar (wie DiffRhythm); der Tooltip erklärt: nur mit NVIDIA-Karte.
 2. Die anderen Modelle sind wie vorher wählbar. Auf einem PC mit NVIDIA-Karte (topcheese, #365) ist das Modell wählbar.
+
+## 186. Version 1.0.122: Genre-Knöpfe in allen Modi
+
+1. Create → „Simple“, „Studio“ und „⟳ Loops“: unter dem Stilfeld stehen als erste Knöpfe house, tech house, trance, ambient, downbeat, danach techno, rock, pop … Ein Klick hängt das Genre an den Stil an.
