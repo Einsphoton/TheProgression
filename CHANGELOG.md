@@ -3,6 +3,12 @@
 What changed in each version of AI Music Studio. The release workflow puts the section of the released version
 on its GitHub release page, so every version needs a `## <version>` section here before it is released.
 
+## 1.0.122
+
+### New
+
+- **Create:** the genre buttons under the style field start with **house, tech house, trance, ambient** and **downbeat** in every mode (Simple, Studio and Loops), not only in Loops.
+
 ## 1.0.121
 
 ### Fixed

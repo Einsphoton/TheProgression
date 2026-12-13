@@ -35,9 +35,10 @@ AI Music Studio is free and stays free, made in my spare time. If it saves you t
 
 ## What's new
 
-### New in 1.0.121: ACE Music greyed out without NVIDIA
+### New in 1.0.122: More genre buttons everywhere
 
-- **ACE Music v1 Flash** is greyed out in the Model list on PCs without an NVIDIA graphics card.
+- **Create:** the genre buttons start with house, tech house, trance, ambient and downbeat in Simple, Studio and Loops.
+- Since 1.0.121: **ACE Music v1 Flash** is greyed out in the Model list on PCs without an NVIDIA graphics card.
 - Since 1.0.120: **Create → Loops:** the genre buttons start with house, tech house, trance, ambient and downbeat.
 - Since 1.0.119: the style field in Loops mode shows a loop example, and the wiki explains loops from a prompt (idea by Bernd).
 - Since 1.0.118: **Create → Model → ACE Music v1 Flash:** songs with vocals through the free [ACE Music](https://acemusic.ai) app running on your PC (NVIDIA graphics card with 8 GB or more). Install and start that app, then pick the model.

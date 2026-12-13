@@ -17,7 +17,7 @@ import { seedAnalysis } from '../../beatmatch/store'
 import { useMusicJob } from '../../stores/musicJob.store'
 import { tr, trf } from '../../i18n/tr'
 import {
-  DEFAULT_PARAMS, FIXED_GENRES, GENRES, LOOP_GENRES, KEYS, LANGUAGES, LAYERS, TIME_SIGNATURES, paramsFromSettings, toRequest,
+  DEFAULT_PARAMS, FIXED_GENRES, GENRES, FIRST_GENRES, KEYS, LANGUAGES, LAYERS, TIME_SIGNATURES, paramsFromSettings, toRequest,
   type MusicParams
 } from './params'
 
@@ -470,9 +470,9 @@ export function CreateMusic(): React.ReactElement {
       const j = Math.floor((s / 233280) * (i + 1));
       [a[i], a[j]] = [a[j], a[i]]
     }
-    const rest = a.filter((g) => !LOOP_GENRES.includes(g))
-    return mode === 'loop' ? [...LOOP_GENRES, ...FIXED_GENRES.filter((g) => !LOOP_GENRES.includes(g)), ...rest.slice(0, 2)] : [...FIXED_GENRES, ...a.slice(0, 3)]
-  }, [chipSeed, mode])
+    const rest = a.filter((g) => !FIRST_GENRES.includes(g))
+    return [...FIRST_GENRES, ...FIXED_GENRES.filter((g) => !FIRST_GENRES.includes(g)), ...rest.slice(0, 3)]
+  }, [chipSeed])
 
   // every song lands on bar 1 (so that several songs start together) and is beat matched like any new audio
   const addToProject = useCallback((job: MusicJob) => {
