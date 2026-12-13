@@ -26,7 +26,14 @@ if(JUCE_DIR)
   add_subdirectory(${JUCE_DIR} juce)
 else()
   include(FetchContent)
-  FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 7.0.12 GIT_SHALLOW TRUE)
+  if(APPLE)
+    set(juce_patch PATCH_COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/juce-macos-sdk.cmake")
+  endif()
+  FetchContent_Declare(JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG 7.0.15-security
+    GIT_SHALLOW TRUE
+    ${juce_patch})
   FetchContent_MakeAvailable(JUCE)
 endif()
 

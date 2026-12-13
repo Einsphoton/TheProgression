@@ -231,7 +231,10 @@ export function registerIpcHandlers(serverManager: ServerManager): void {
     const pages: Record<string, string> = {
       home: '', releases: '/releases', issues: '/issues', newIssue: '/issues/new', discussions: '/discussions'
     }
-    if (page in pages) void shell.openExternal(`https://github.com/pierrecinema/ai-music-studio${pages[page]}`)
+    if (page in pages) {
+      const base = ['donate', 'coffee'].includes(page) ? 'pierrecinema/ai-music-studio' : 'Einsphoton/TheProgression'
+      void shell.openExternal(`https://github.com/${base}${pages[page]}`)
+    }
   })
   ipcMain.handle('dialog:open-lora', async (e, mode: 'file' | 'folder') => {
     const result = await openDialog(

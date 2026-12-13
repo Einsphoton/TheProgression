@@ -81,7 +81,7 @@ function StatusBar({ hw, base, onSetup }: {
 
   return (
     <footer className="app-statusbar">
-      <span>{tr('AI Music Studio v')}{__APP_VERSION__}</span>
+      <span>The Progression v{__APP_VERSION__}</span>
       <span style={{ color: 'var(--border-mid)' }}>·</span>
       <span>{project.name === 'Untitled Project' ? tr('Untitled Project') : project.name}</span>
       <span style={{ color: 'var(--border-mid)' }}>·</span>

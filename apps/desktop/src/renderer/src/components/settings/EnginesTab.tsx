@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { tr } from '../../i18n/tr'
+import { EngineConnections } from '../../brand/EngineConnections'
 
 interface Group { id: string; name: string; desc: string; note?: string; recommended?: boolean }
 
@@ -78,6 +79,8 @@ export function EnginesTab(): React.ReactElement {
       <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', borderBottom: '1px solid var(--border)', paddingBottom: 10 }}>
         {tr('AI Engines')}
       </div>
+
+      <EngineConnections key={String(status?.serverReady ?? false)} />
 
       {status?.enginesDir && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 12px', border: '1px solid var(--border-subtle)', borderRadius: 8 }}>

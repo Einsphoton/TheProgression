@@ -20,6 +20,8 @@ import {
   DEFAULT_PARAMS, FIXED_GENRES, GENRES, KEYS, LANGUAGES, LAYERS, TIME_SIGNATURES, paramsFromSettings, toRequest,
   type MusicParams
 } from './params'
+import { isExternalMusicEngine } from './params'
+import { ENGINE_CONNECTIONS_CHANGED } from '../../brand/EngineConnections'
 
 // ─── small UI building blocks ────────────────────────────────────────────────
 
@@ -429,10 +431,8 @@ export function CreateMusic(): React.ReactElement {
     }
   }, [])
 
-  useEffect(() => {
-    refreshLoras().catch((e) => setError(String(e)))
-    void loadStatus()
-    api.music.engines().then((r) => {
+  const loadEngines = useCallback(() => {
+    void api.music.engines().then((r) => {
       setEngines(r.engines)
       setGpuModels(r.gpu_path ? r.gpu_models : [])
       // first visit on a small PC: start with the model that gives a track in reasonable time
@@ -440,8 +440,19 @@ export function CreateMusic(): React.ReactElement {
       const fav = readFavEngine()
       if (fav && !r.engines.some((e) => e.id === fav && e.usable)) setP((cur) => (cur.engine === fav ? { ...cur, engine: r.recommended || 'ace-step' } : cur))
       else if (!fav && !localStorage.getItem('ams-engine-chosen') && r.recommended) setP((cur) => (cur.engine === 'ace-step' ? { ...cur, engine: r.recommended } : cur))
-    }).catch(() => { /* older backend: no picker */ })
-  }, [refreshLoras, loadStatus])
+    }).catch(() => { /* backend starting or unavailable */ })
+  }, [])
+
+  useEffect(() => {
+    refreshLoras().catch((e) => setError(String(e)))
+    void loadStatus()
+    window.addEventListener(ENGINE_CONNECTIONS_CHANGED, loadEngines)
+    return () => window.removeEventListener(ENGINE_CONNECTIONS_CHANGED, loadEngines)
+  }, [refreshLoras, loadStatus, loadEngines])
+
+  useEffect(() => {
+    if (online) loadEngines()
+  }, [online, loadEngines])
 
   // the first engine check loads PyTorch and takes about half a minute: ask again until it is done
   useEffect(() => {
@@ -458,10 +469,11 @@ export function CreateMusic(): React.ReactElement {
   }, [online, loadStatus])
 
   const busy = job?.status === 'queued' || job?.status === 'running'
-  const sweepIds = p.loraSweepOn ? p.loraSweep.filter((id) => id === '' || loras.some((l) => l.id === id)) : []
+  const external = isExternalMusicEngine(p.engine)
+  const sweepIds = !external && p.loraSweepOn ? p.loraSweep.filter((id) => id === '' || loras.some((l) => l.id === id)) : []
   const sweep = sweepIds.length > 0
   const count = p.songs * (sweep ? sweepIds.length : p.variations) * p.queue
-  const maxDur = res?.max_duration_s ?? 600
+  const maxDur = external ? (engines.find((e) => e.id === p.engine)?.max_seconds ?? 240) : (res?.max_duration_s ?? 600)
   const chips = useMemo(() => {
     const a = [...GENRES]
     let s = chipSeed + 7
@@ -620,9 +632,9 @@ export function CreateMusic(): React.ReactElement {
   const ownCard = p.engine !== 'ace-step'
   const engineState = ownCard ? (!cur ? 'checking' : cur.status !== 'unavailable' && !/Not installed yet/.test(cur.reason ?? '') ? 'ready' : 'missing') : engine
   const statusColor = !online ? 'var(--orange)' : engineState === 'ready' ? 'var(--green)' : engineState === 'broken' ? 'var(--red)' : engineState === 'missing' ? 'var(--yellow)' : 'var(--text-secondary)'
-  const statusText = !online ? tr('Backend offline') : engineState === 'ready' ? tr('Engine ready') : engineState === 'broken' ? tr('Engine error') : engineState === 'missing' ? tr('Engine not installed') : tr('Checking engine…')
+  const statusText = !online ? tr('Backend offline') : external && engineState === 'missing' ? tr('Service unavailable') : engineState === 'ready' ? tr('Engine ready') : engineState === 'broken' ? tr('Engine error') : engineState === 'missing' ? tr('Engine not installed') : tr('Checking engine…')
   const engineProblem = !online ? tr("The AI backend is offline. Open Settings → AI Engines and install the core backend. LoRA import works without it.")
-    : engineState === 'missing' ? (fast ? tr("The fast ACE-Step engine is not installed. Install it in Settings → AI Engines → ACE-Step fast.") : ownCard ? `${cur?.name ?? ''}: ${cur?.reason || tr('not available on this PC.')}` : tr("ACE-Step is not installed: results are silent placeholders. Install it in Settings → AI Engines."))
+    : engineState === 'missing' ? (fast ? tr("The fast ACE-Step engine is not installed. Install it in Settings → AI Engines → ACE-Step fast.") : ownCard ? `${cur?.name ?? ''}: ${(cur?.reason && tr(cur.reason)) || tr('not available on this PC.')}` : tr("ACE-Step is not installed: results are silent placeholders. Install it in Settings → AI Engines."))
     : engineState === 'broken' ? `${tr('ACE-Step is installed but cannot start:')} ${engineError || tr('unknown error')}. ${tr('Songs cannot be generated until this is fixed.')}`
     : engineState === 'checking' ? tr("Checking the music engine. The first check loads PyTorch and takes about 30 seconds.") : null
   const stepFrac = job?.step && job.step_total ? job.step / job.step_total : null
@@ -630,7 +642,7 @@ export function CreateMusic(): React.ReactElement {
   const remixTooSmall = false                          // small cards remix too (shorter songs, slower): the server limits the length
   // a remix must work from the song: a model that cannot do that (MusicGen ...) would ignore it and make music from the text alone
   const remixBlocked = mode === 'remix' && (!COVER_ENGINES.includes(p.engine) || remixTooSmall || !p.sourceTrack)
-  const canCreate = !busy && (p.prompt.trim() || p.lyrics.trim() || p.sourceTrack) && online && !remixBlocked
+  const canCreate = !busy && (p.prompt.trim() || p.lyrics.trim() || p.sourceTrack) && online && !remixBlocked && (!external || cur?.usable)
   const takeName = (i: number): string => `${p.title || tr('Untitled')} · ${tr('take')} ${i + 1}`
 
   return (
@@ -639,12 +651,12 @@ export function CreateMusic(): React.ReactElement {
       <LoraBrowser open={browserOpen} onClose={() => setBrowserOpen(false)} onImported={(l) => void onDownloaded(l)} />
 
       {/* ── header: title, engine state, Simple / Studio ── */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 6px', borderBottom: '1px solid var(--border-mid)', background: 'var(--bg-secondary)', flexShrink: 0 }}>
-        <span style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)' }}>{tr("Create")}</span>
+      <div className="progression-create-header">
+        <h1>{tr("Create")}</h1>
         <span title={engineProblem ?? (res ? `${res.quant} · ${res.vram_gb || '?'} GB VRAM / ${res.ram_gb} GB RAM` : '')}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 600, padding: '3px 10px', borderRadius: 12, border: '1px solid var(--border-mid)', background: 'var(--bg-tertiary)', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
           <span style={{ width: 7, height: 7, borderRadius: '50%', background: statusColor, boxShadow: `0 0 6px ${statusColor}` }} />
-          {cur?.name ?? 'ACE-Step'} · {statusText}
+          {cur?.id === 'ace-step-1.5' ? 'ACE-Step 1.5' : (cur?.name ?? 'ACE-Step')} · {statusText}
         </span>
         {res?.low_memory && (
           <span title={`${tr('Low-memory mode is on: songs up to')} ${Math.round(res.max_duration_s / 60)} ${tr('minutes work, but longer ones take noticeably more time and memory.')}`}
@@ -769,10 +781,13 @@ export function CreateMusic(): React.ReactElement {
             {engines.length > 0 && (
               <RackRow k={tr("Model")} help={hp("Model")} title={cur ? `${cur.description}${cur.reason ? ` ${cur.reason}` : ''}${cur.license ? ` ${tr('Licence')}: ${cur.license}.` : ''}${!cur.vocals ? ` ${tr('Instrumental only.')}` : ''}` : undefined}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%' }}>
-                <select value={p.engine} onChange={(e) => { try { localStorage.setItem('ams-engine-chosen', '1') } catch { /* private mode */ } set('engine', e.target.value) }} style={{ ...full, flex: 1, minWidth: 0 }}>
+                <select aria-label={tr('Model')} value={p.engine} onChange={(e) => { try { localStorage.setItem('ams-engine-chosen', '1') } catch { /* private mode */ } set('engine', e.target.value) }} style={{ ...full, flex: 1, minWidth: 0 }}>
                   {engines.map((e) => (
-                    <option key={e.id} value={e.id} disabled={!e.usable}>
-                      {e.name}{e.recommended ? ` (${tr('recommended for this PC')})` : ''} — {e.kind === 'planned' ? tr('soon') : e.installed === false ? tr('not installed') : e.status === 'ready' ? tr('runs well') : e.status === 'slow' ? tr('slow here') : tr('not enough memory')}
+                    <option key={e.id} value={e.id} disabled={!e.usable && e.kind !== 'external'}>
+                      {e.id === 'ace-step-1.5' ? 'ACE-Step 1.5' : e.name}
+                      {e.kind === 'external'
+                        ? ` · ${e.usable ? tr('Connected') : tr('Service unavailable')}`
+                        : e.recommended ? ` · ${tr('recommended')}` : ''}
                     </option>
                   ))}
                 </select>
@@ -833,11 +848,11 @@ export function CreateMusic(): React.ReactElement {
               </>
             )}
             {/* the Turbo engine always renders with 8 steps: the slider would do nothing there; the fast engine can try more */}
-            <RackRow k={tr("Steps")} help={hp("Steps")} title={p.engine === 'ace-step-1.5' ? tr("The Turbo model always renders with 8 steps.") : fast ? tr("The Turbo models are made for 8 steps. More steps take longer (8 steps is about 30 seconds of the song on a fast card) and can sound cleaner or not.") : tr("More steps are slower and usually cleaner. Turbo models need only about 8.")}>
+            {!external && <RackRow k={tr("Steps")} help={hp("Steps")} title={p.engine === 'ace-step-1.5' ? tr("The Turbo model always renders with 8 steps.") : fast ? tr("The Turbo models are made for 8 steps. More steps take longer (8 steps is about 30 seconds of the song on a fast card) and can sound cleaner or not.") : tr("More steps are slower and usually cleaner. Turbo models need only about 8.")}>
               <input type="range" min={fast ? 8 : 4} max={fast ? 50 : 100} step={1} value={p.engine === 'ace-step-1.5' ? 8 : fast ? p.fastSteps : p.steps} disabled={p.engine === 'ace-step-1.5'}
                 onChange={(e) => set(fast ? 'fastSteps' : 'steps', Number(e.target.value))} style={{ flex: 1, accentColor: 'var(--accent)', opacity: p.engine === 'ace-step-1.5' ? 0.45 : 1 }} />
               <span style={{ ...lcdBox, width: 44, textAlign: 'center' }}>{p.engine === 'ace-step-1.5' ? 8 : fast ? p.fastSteps : p.steps}</span>
-            </RackRow>
+            </RackRow>}
             <RackRow k={tr("Takes")} help={hp("Takes")} title={tr("How many songs and how many versions of each song to make. Songs are separate plans, versions are renders of each plan with the next seeds.")}>
               <LabeledStepper label={tr('Songs')} value={p.songs} min={1} max={8} onChange={(v) => set('songs', v)} />
               <LabeledStepper label={tr('Versions')} value={p.variations} min={1} max={8} onChange={(v) => set('variations', v)} />
@@ -845,8 +860,8 @@ export function CreateMusic(): React.ReactElement {
                 <LabeledStepper label={tr('Queue')} value={p.queue} min={1} max={16} onChange={(v) => set('queue', v)} />
               )}
             </RackRow>
-            <LoraSweepRow p={p} loras={loras} fit={(l) => loraFit(p.engine, l.family).ok} onChange={(on, ids) => setP((s) => ({ ...s, loraSweepOn: on, loraSweep: ids }))}
-              onStrength={(id, v) => setP((s) => ({ ...s, selectedLoras: { ...s.selectedLoras, [id]: v } }))} />
+            {!external && <LoraSweepRow p={p} loras={loras} fit={(l) => loraFit(p.engine, l.family).ok} onChange={(on, ids) => setP((s) => ({ ...s, loraSweepOn: on, loraSweep: ids }))}
+              onStrength={(id, v) => setP((s) => ({ ...s, selectedLoras: { ...s.selectedLoras, [id]: v } }))} />}
             <div style={{ padding: '0 12px 8px', fontSize: 10.5, lineHeight: 1.4, color: 'var(--text-muted)' }}>
               {count === 1 ? tr('1 take will be made.') : sweep ? trf('{n} takes will be made: Songs × LoRAs × Queue.', { n: count }) : trf('{n} takes will be made: Songs × Versions × Queue.', { n: count })}
             </div>
@@ -859,14 +874,14 @@ export function CreateMusic(): React.ReactElement {
               </>
             )}
             {/* everything rarely changed */}
-            <button onClick={() => setAdvancedOpen((o) => !o)} style={{
+            {!external && <button onClick={() => setAdvancedOpen((o) => !o)} style={{
               ...full, display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '9px 12px', background: 'transparent', border: 'none',
               borderBottom: advancedOpen ? '1px solid var(--border-subtle)' : 'none', cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 11.5
             }}>
               <span>{tr('LoRA · source and reference · output')}</span>
               <span style={{ color: 'var(--text-primary)' }}>{tr("Advanced")} {advancedOpen ? '▴' : '▾'}</span>
-            </button>
-            {advancedOpen && (
+            </button>}
+            {!external && advancedOpen && (
               <div style={{ ...cardBody, gap: 14 }}>
                 <div><Lbl name={tr("LoRA")} help={hp("LoRA")} /></div>
                 {Object.keys(p.selectedLoras).length === 0 && (
@@ -1072,7 +1087,7 @@ export function CreateMusic(): React.ReactElement {
             {job.cancel ? tr('Cancelling…') : `■ ${tr('Stop')}`}
           </button>
         ) : (
-          <button className="btn btn-primary" onClick={create} disabled={!canCreate}
+          <button className="btn btn-primary progression-render" onClick={create} disabled={!canCreate}
             style={{ width: 220, height: 42, justifyContent: 'center', fontSize: 15, fontWeight: 800, boxShadow: canCreate ? '0 4px 16px color-mix(in srgb, var(--accent) 40%, transparent)' : undefined }}>
             {`${p.loop ? tr('Create loop') : tr('Create')}${count > 1 ? `  (${count})` : ''}  ▸`}
           </button>

@@ -1,0 +1,90 @@
+:root[data-theme="dark"],
+:root:not([data-theme]) {
+  --bg-primary: #0e141f;
+  --bg-secondary: #151e2c;
+  --bg-tertiary: #1c2739;
+  --bg-panel: #131c2a;
+  --bg-elevated: #253248;
+  --bg-track: #172335;
+  --border-subtle: #253249;
+  --border-mid: #35445a;
+  --border-strong: #556782;
+  --accent: #4d6cca;
+  --accent-light: #9abbff;
+  --accent-hover: #4160ba;
+  --text-primary: #edf3ff;
+  --text-secondary: #b6c4d7;
+  --text-muted: #93a4bc;
+  --text-disabled: #75869d;
+  --progression-action: #c7f36b;
+}
+
+.progression-wordmark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 4px 8px;
+  color: var(--text-primary);
+  font-family: 'Instrument Sans', Inter, system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.progression-wordmark img {
+  display: block;
+  flex: none;
+}
+
+.app-topbar { padding-inline-start: 8px; }
+.app-topbar.progression-topbar-mac { padding-inline-start: 78px; }
+
+.progression-create-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-mid);
+  background: var(--bg-secondary);
+}
+
+.progression-create-header h1 {
+  color: var(--text-primary);
+  font-family: 'Instrument Sans', Inter, system-ui, sans-serif;
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.progression-engine-settings {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-mid);
+  border-radius: 10px;
+}
+
+.progression-engine-settings label {
+  display: grid;
+  gap: 5px;
+  color: var(--text-secondary);
+}
+
+.progression-engine-settings input {
+  min-width: 0;
+  width: 100%;
+}
+
+.btn.progression-render:not(:disabled) {
+  background: var(--progression-action, var(--accent));
+  color: var(--bg-primary);
+}
+
+[data-theme="light"] .btn.progression-render:not(:disabled),
+[data-theme="rack"] .btn.progression-render:not(:disabled) {
+  color: white;
+}

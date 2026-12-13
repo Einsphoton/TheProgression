@@ -18,6 +18,7 @@ concurrency:
 
 jobs:
   publish:
+    if: github.repository == 'pierrecinema/ai-music-studio'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

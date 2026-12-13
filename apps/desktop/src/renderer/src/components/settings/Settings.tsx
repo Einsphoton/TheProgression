@@ -1,6 +1,6 @@
 import { AudioTab } from './AudioTab'
 import { PluginsTab } from './PluginsTab'
-import logo from '../../assets/logo.png'
+import logo from '../../brand/logo.png'
 import { exportSampleRate, setExportSampleRate } from '../../lib/sampleRate'
 import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -143,7 +143,7 @@ function UpdatesTab(): React.ReactElement {
     <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div>
         <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>
-          {tr('AI Music Studio Updates')}
+          {tr('Updates')}
         </div>
         <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
           {tr('Updates are looked for automatically and downloaded in the background.')}
@@ -534,45 +534,25 @@ function HelpTab(): React.ReactElement {
 }
 
 function AboutTab(): React.ReactElement {
-  const link = (page: 'home' | 'releases' | 'issues' | 'newIssue' | 'discussions' | 'donate' | 'coffee', text: string, primary = false): React.ReactElement => (
-    <button className={`btn ${primary ? 'btn-primary' : 'btn-ghost'}`} onClick={() => void window.api.shell.openProject(page)}>{text}</button>
+  const link = (page: 'home' | 'releases' | 'issues', text: string): React.ReactElement => (
+    <button className="btn btn-ghost" onClick={() => void window.api.shell.openProject(page)}>{text}</button>
   )
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 640 }}>
-      <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
-        <img src={logo} alt="AI Music Studio" style={{ width: 84, height: 84, borderRadius: 18 }} />
+    <div style={{ display: 'grid', gap: 16, maxWidth: 560 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+        <img src={logo} alt="" width={72} height={72} />
         <div>
-          <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--text-primary)' }}>{tr('AI Music Studio')}</div>
-          <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{tr('Version')} {__APP_VERSION__} {tr('· free and open source (GPL-3.0)')}</div>
+          <div style={{ fontSize: 22, fontWeight: 750 }}>The Progression</div>
+          <div style={{ color: 'var(--text-secondary)' }}>{tr('Version')} {__APP_VERSION__} · GPL-3.0</div>
         </div>
       </div>
-      <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7 }}>
-        {tr('AI Music Studio is a free music studio for Windows: a DAW with Studio, mixer and piano roll, and AI music\n        generation that runs on your own computer. Describe a style, write lyrics and make songs or seamless loops,\n        without a cloud service or a subscription. Your music and lyrics stay on your PC.')}
-      </div>
-      <div style={{ background: 'var(--bg-panel)', border: '1px solid var(--accent)', borderRadius: 12, padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-primary)' }}>{tr('⭐ Do you like AI Music Studio?')}</div>
-        <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-          {tr('Give it a star on GitHub. It takes a second (with a free GitHub account), helps other musicians find the\n          project and shows that it is worth working on.')}
-        </div>
-        <div>{link('home', '⭐ Star on GitHub', true)}</div>
-      </div>
-      <div style={{ background: 'var(--bg-panel)', border: '1px solid var(--border-mid)', borderRadius: 12, padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-primary)' }}>{tr('❤ Support the project')}</div>
-        <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-          {tr('AI Music Studio is free and stays free. If it is useful to you, a small donation helps to keep it going:\n          new features, more AI models and code signing for the installer.')}
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {link('donate', '❤ Donate with PayPal', true)}
-          {link('coffee', '☕ Buy me a coffee', true)}
-        </div>
-      </div>
+      <p>{tr('Based on AI Music Studio by pierrecinema.')}</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {link('home', 'Project page')}
-        {link('releases', 'All versions')}
-        {link('newIssue', 'Report a problem')}
-        {link('issues', 'Known issues')}
+        {link('home', tr('Project page'))}
+        {link('releases', tr('All versions'))}
+        {link('issues', tr('Known issues'))}
       </div>
-      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{tr('github.com/pierrecinema/ai-music-studio')}</div>
     </div>
   )
 }

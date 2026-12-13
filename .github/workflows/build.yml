@@ -11,6 +11,7 @@ jobs:
   # It is only built and tested when something in packages/plugin-host or this workflow changed; pushes to main and
   # the release always build it.
   changes:
+    if: github.repository == 'pierrecinema/ai-music-studio'
     name: What changed
     runs-on: ubuntu-latest
     outputs:
@@ -120,6 +121,7 @@ jobs:
         run: xvfb-run -a node packages/plugin-host/test/e2e.mjs build/AMSPluginHost_artefacts/Release/ams-plugin-host vst3
 
   test-server:
+    if: github.repository == 'pierrecinema/ai-music-studio'
     name: Python Server
     runs-on: ubuntu-latest
     steps:
@@ -144,6 +146,7 @@ jobs:
   # Added with the Linux adaptation. On the runner the prebuilt tooling of electron-builder runs as
   # it is; on NixOS it does not (no /lib64/ld-linux-x86-64.so.2), which is why this job belongs here.
   linux-appimage:
+    if: github.repository == 'pierrecinema/ai-music-studio'
     name: AppImage
     runs-on: ubuntu-22.04
     timeout-minutes: 40

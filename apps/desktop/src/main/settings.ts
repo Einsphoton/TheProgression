@@ -11,7 +11,8 @@ interface Settings {
 
 const file = (): string => join(app.getPath('userData'), 'settings.json')
 
-export const DEFAULT_MODELS_DIR = join(process.env.AMS_HOME ?? join(homedir(), '.ai-music-studio'), 'models')
+const dataHome = process.env.AMS_HOME ?? join(homedir(), '.the-progression')
+export const DEFAULT_MODELS_DIR = join(dataHome, 'models')
 
 export function readSettings(): Settings {
   try {
@@ -33,7 +34,7 @@ export function modelsDir(): string {
 }
 
 /** Folder of the track library (generated songs). Documents-style location, easy to find and back up. */
-export const DEFAULT_LIBRARY_DIR = join(homedir(), 'Music', 'AI Music Studio')
+export const DEFAULT_LIBRARY_DIR = join(homedir(), 'Music', 'The Progression')
 
 export function libraryDir(): string {
   return readSettings().libraryDir || DEFAULT_LIBRARY_DIR
@@ -46,6 +47,7 @@ export type ModelId = keyof typeof MODEL_SUBDIRS
 export function backendModelEnv(): Record<string, string> {
   const base = modelsDir()
   return {
+    AMS_HOME: dataHome,
     AMS_ACESTEP_DIR: join(base, MODEL_SUBDIRS.acestep),
     HF_HOME: join(base, MODEL_SUBDIRS.huggingface),
     TORCH_HOME: join(base, MODEL_SUBDIRS.torch),

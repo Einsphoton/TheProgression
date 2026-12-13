@@ -21,6 +21,7 @@ jobs:
   # Which version, and is there something to release? (a push to main that did not change the version, or a version
   # that already has its tag, releases nothing)
   decide:
+    if: github.repository == 'pierrecinema/ai-music-studio'
     name: Version
     runs-on: ubuntu-latest
     outputs:

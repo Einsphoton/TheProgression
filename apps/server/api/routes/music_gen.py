@@ -1,6 +1,7 @@
 """Full-song generation (ACE-Step) with LoRA support, tuned for 8 GB VRAM / 12 GB RAM."""
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import os
@@ -20,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from services.resource_profile import get_resources, resources
 from services.precision import ace_dtype, is_dtype_error
+from services import progression_engines
 
 router = APIRouter()
 
@@ -1231,7 +1233,87 @@ def _run_ace15_job(job_id: str, req: GenerateMusicRequest) -> None:
                stage="done", stage_text="Done", step=None, step_total=None)
 
 
+def _run_progression_job(job_id: str, req: GenerateMusicRequest) -> None:
+    import soundfile as sf
+
+    job = _jobs[job_id]
+    total = req.songs * req.variations * req.queue
+    duration = min(req.duration or 60, progression_engines.MAX_SECONDS[req.engine])
+    warnings = []
+    if req.duration and duration < req.duration:
+        warnings.append(f"Duration capped to {duration} s by this engine.")
+    prompt = ", ".join(part for part in (_compose_prompt(req), ", ".join(req.tags)) if part)
+    flash = req.engine == progression_engines.FLASH
+    url = progression_engines.connections()[req.engine]
+    base_seed = req.seed if req.seed is not None else random.randrange(2**31)
+    results = []
+
+    def check_cancel() -> None:
+        if job.get("cancel"):
+            raise Cancelled()
+
+    with _gen_lock:
+        check_cancel()
+        job.update(status="running", started=time.time(), warnings=warnings, progress={"done": 0, "total": total})
+        for index in range(total):
+            seed = random.randrange(2**31) if req.randomize_seed else base_seed + index
+            label = f"Take {index + 1}/{total}"
+            _stage(job, "render", label)
+
+            def progress(percent: int | None) -> None:
+                _stage(job, "render", label, percent, 100 if percent is not None else None)
+
+            payload = {"lyrics": "" if req.instrumental else req.lyrics, "duration": duration, "seed": seed,
+                       "caption" if flash else "prompt": prompt}
+            if flash:
+                payload["streaming"] = True
+                if req.bpm:
+                    payload["bpm"] = req.bpm
+                if req.key:
+                    payload["keyscale"] = req.key
+                if req.time_signature:
+                    payload["timesignature"] = beats_per_bar(req.time_signature)
+            else:
+                payload["instrumental"] = req.instrumental
+            folder = Path(tempfile.mkdtemp(prefix="progression-music-"))
+            raw = folder / ("engine.flac" if flash else "engine.wav")
+            wav = folder / "take.wav"
+            keep_path = None
+            try:
+                seed = progression_engines.render(req.engine, url, payload, raw, progress, check_cancel)
+                _stage(job, "finish", f"{label} · Preparing audio")
+                with sf.SoundFile(raw) as source, sf.SoundFile(
+                    wav, "w", source.samplerate, source.channels, subtype="PCM_24"
+                ) as output:
+                    for frames in source.blocks(blocksize=65536):
+                        check_cancel()
+                        output.write(frames)
+                if req.singer_voice and not req.instrumental:
+                    _revoice(job, str(wav), req, label, warnings)
+                final = _finalize(str(wav), req, warnings)
+                check_cancel()
+                seconds = sf.info(final).duration
+                if seconds <= 0:
+                    raise RuntimeError("The engine returned empty audio.")
+                result = _keep(final, req, seed, seconds, req.engine)
+                keep_path = Path(result["audio_file"])
+                results.append({"seed": seed, "duration": round(seconds, 1), **result})
+                job.update(results=list(results), progress={"done": index + 1, "total": total})
+            finally:
+                for file in folder.iterdir():
+                    _start_info.pop(str(file), None)
+                    if file != keep_path:
+                        file.unlink(missing_ok=True)
+                if not list(folder.iterdir()):
+                    folder.rmdir()
+    job.update(status="done", engine=req.engine, audio_file=results[0]["audio_file"],
+               duration=results[0]["duration"], finished=time.time(), stage="done",
+               stage_text="Done", step=None, step_total=None)
+
+
 def _run_engine_job(job_id: str, req: GenerateMusicRequest) -> None:
+    if req.engine in progression_engines.ENGINE_NAMES:
+        return _run_progression_job(job_id, req)
     if req.engine in ("ace-step-1.5", "ace-step-cpp", "ace-step-cpp-xl"):
         return _run_ace15_job(job_id, req)
     if req.engine == "diffrhythm":
@@ -1364,6 +1446,11 @@ def _run_engine_job(job_id: str, req: GenerateMusicRequest) -> None:
 
 @router.post("/generate")
 async def generate_music(req: GenerateMusicRequest):
+    if req.engine in progression_engines.ENGINE_NAMES:
+        if req.source_track or req.timbre_reference or req.loras:
+            raise HTTPException(400, "The selected engine accepts text and lyrics. Choose ACE-Step for remixes or LoRAs.")
+        if not progression_engines.connections()[req.engine]:
+            raise HTTPException(400, "Set the service URL in Settings → AI Engines.")
     if req.singer_voice and not req.instrumental:
         # the model sings with a voice of the same sex as the chosen built-in voice: the voice exchange then stays
         # within one voice range (a woman turned into a man sounded artificial)
@@ -1390,12 +1477,13 @@ async def generate_music(req: GenerateMusicRequest):
     _prepare_loop(req, pre)
     job_id = uuid.uuid4().hex[:10]
     _jobs[job_id] = {"id": job_id, "status": "queued", "created": time.time(), "warnings": list(pre), "results": [],
-                     "pre_warnings": pre}
+                     "pre_warnings": pre, "engine": req.engine}
     threading.Thread(target=_run_job, args=(job_id, req), daemon=True).start()
     return {"jobId": job_id}
 
 
-SINGING_ENGINES = ("ace-step", "ace-step-1.5", "ace-step-cpp", "ace-step-cpp-xl", "diffrhythm")
+SINGING_ENGINES = ("ace-step", "ace-step-1.5", "ace-step-cpp", "ace-step-cpp-xl", "diffrhythm",
+                   *progression_engines.ENGINE_NAMES)
 
 HARD_CANCEL_AFTER = 8.0
 
@@ -1423,7 +1511,8 @@ async def cancel_job(job_id: str):
         job.update(status="cancelled", stage="done", stage_text="Cancelled", finished=time.time())
         return {"cancelled": True, "status": "cancelled"}
     job["stage_text"] = "Cancelling: stops at the next step"
-    threading.Thread(target=_hard_cancel, args=(job,), daemon=True).start()
+    if job.get("engine") not in progression_engines.ENGINE_NAMES:
+        threading.Thread(target=_hard_cancel, args=(job,), daemon=True).start()
     proc = _procs.get(job_id)
     if proc is not None:
         try:
@@ -1436,9 +1525,8 @@ async def cancel_job(job_id: str):
 @router.get("/engines")
 async def engines():
     """Every music generator with a verdict for this computer."""
-    from services.capabilities import get_report, detect_machine
+    from services.capabilities import detect_machine
     from services.music_engines import catalog
-    import asyncio
     m = await asyncio.to_thread(detect_machine, os.environ.get("AMS_ACESTEP_DIR"))
     from services.music_engines import recommend, ace15_python
     from services.music_engines import dml_engines, dml_python
@@ -1446,8 +1534,41 @@ async def engines():
     import importlib.util
     if rec == "ace-step" and importlib.util.find_spec("acestep") is None and ace15_python() is not None:
         rec = "ace-step-1.5"       # ACE-Step v1 is not installed but 1.5 is: do not start the Create page on the missing one
-    return {"engines": catalog(m, rec), "recommended": rec, "gpu_path": dml_python() is not None,
+    external = await asyncio.to_thread(progression_engines.catalog)
+    local = catalog(m, rec)
+    ready_ace = next((e for e in local if e["id"] == "ace-step-1.5" and e["usable"] and
+                      "Not installed yet" not in e["reason"]), None)
+    if ready_ace:
+        rec = ready_ace["id"]
+    engines = sorted(local + external, key=lambda e: (
+        ("ace-step-1.5", "ace-music-v1-flash", "yue2").index(e["id"])
+        if e["id"] in ("ace-step-1.5", "ace-music-v1-flash", "yue2") else 3
+    ))
+    for entry in engines:
+        entry["recommended"] = entry["id"] == rec
+    return {"engines": engines, "recommended": rec, "gpu_path": dml_python() is not None,
             "gpu_models": sorted(dml_engines())}
+
+
+class EngineConnections(BaseModel):
+    flash: str = Field(max_length=2048)
+    yue2: str = Field(max_length=2048)
+
+
+@router.get("/engine-connections")
+async def read_engine_connections():
+    urls = progression_engines.connections()
+    return {"flash": urls[progression_engines.FLASH], "yue2": urls[progression_engines.YUE2]}
+
+
+@router.put("/engine-connections")
+async def save_engine_connections(req: EngineConnections):
+    try:
+        progression_engines.store_connections({progression_engines.FLASH: req.flash,
+                                               progression_engines.YUE2: req.yue2})
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    return await read_engine_connections()
 
 
 @router.get("/jobs")

@@ -10,7 +10,8 @@ import { stopAction } from '../../audio/transport'
 import { historySize, redo, undo } from '../../shortcuts/history'
 import { FileMenu } from './FileMenu'
 import { runSyncAll, runSyncSelected, selectedAudioIds, useBeatMatch } from '../../beatmatch/store'
-import logo from '../../assets/logo.png'
+import logo from '../../brand/logo.png'
+import { PRODUCT_NAME } from '../../brand/identity'
 
 // Level meter of the master output: real peaks from the audio engine, with a short fall-back
 function LevelMeter(): React.ReactElement {
@@ -113,21 +114,13 @@ export function TopBar(): React.ReactElement {
   }
 
   return (
-    <header className="app-topbar" style={{ padding: '0 8px', gap: 0 }}>
+    <header className={`app-topbar${/Mac/.test(navigator.platform) && navigator.userAgent.includes('Electron/') ? ' progression-topbar-mac' : ''}`} style={{ paddingInlineEnd: 8, gap: 0 }}>
 
       {/* Logo — no-drag region */}
       <div className="tb-section" style={{ marginRight: 4 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '0 8px' }}>
-          <img
-            src={logo}
-            alt="AI Music Studio"
-            width={34}
-            height={34}
-            style={{ display: 'block', filter: 'drop-shadow(0 0 1px rgba(255,255,255,0.85))' }}
-          />
-          <span className="app-title" style={{ fontWeight: 800, fontSize: 12, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
-            {tr('AI Music Studio')}
-          </span>
+        <div className="progression-wordmark">
+          <img src={logo} alt="" width={32} height={32} />
+          <span className="app-title">{PRODUCT_NAME}</span>
         </div>
       </div>
 

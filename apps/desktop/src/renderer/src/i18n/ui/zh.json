@@ -2468,5 +2468,16 @@
   "Keyboard octave down": "键盘降低八度",
   "Keyboard octave up": "键盘升高八度",
   "of memory. A remix works here too, but it takes longer. A song longer than about 90 to 120 seconds is remixed in one piece on the processor, which takes much longer.": "显存。此处也可以混音，但耗时更长。超过约 90 到 120 秒的歌曲会在处理器上一次性整首混音，耗时长得多。",
-  "Remix is new and could not be tested on every graphics card. It needs an ACE-Step model; on a card with less than 8 GB of memory it takes longer (long songs run in one piece on the processor). Please tell us how it worked: github.com/pierrecinema/ai-music-studio/issues (text is best).": "混音是新功能，未能在所有显卡上测试。需要 ACE-Step 模型；显存小于 8 GB 的显卡耗时更长，且只接受较短的歌曲。请告诉我们使用情况：github.com/pierrecinema/ai-music-studio/issues（文字最好）。"
+  "Remix is new and could not be tested on every graphics card. It needs an ACE-Step model; on a card with less than 8 GB of memory it takes longer (long songs run in one piece on the processor). Please tell us how it worked: github.com/pierrecinema/ai-music-studio/issues (text is best).": "混音是新功能，未能在所有显卡上测试。需要 ACE-Step 模型；显存小于 8 GB 的显卡耗时更长，且只接受较短的歌曲。请告诉我们使用情况：github.com/pierrecinema/ai-music-studio/issues（文字最好）。",
+"Welcome to {name}": "欢迎使用 {name}",
+"Based on AI Music Studio by pierrecinema.": "基于 pierrecinema 开发的 AI Music Studio。",
+"External music engines": "外部音乐引擎",
+"Connected": "已连接",
+"Service unavailable": "服务不可用",
+"Save and check": "保存并检查",
+"Start the core backend to configure engine connections.": "请启动核心后端，再配置引擎连接。",
+"Saved. No external engine answered.": "已保存。目前没有外部引擎响应。",
+"YuE2 requires a compatible service with access to the YuE2 model.": "YuE2 需要可调用该模型的兼容服务。",
+"Set a service URL in Settings → AI Engines.": "在「设置 → AI 引擎」中填写服务地址。",
+"Check the service and its URL in Settings → AI Engines.": "请检查服务是否运行，以及「设置 → AI 引擎」中的地址。"
 }

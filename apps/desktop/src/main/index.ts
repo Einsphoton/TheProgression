@@ -33,14 +33,13 @@ function createWindow(): void {
     minWidth: 1200,
     minHeight: 700,
     show: false,
-    backgroundColor: '#0f0f0f',
-    icon: join(__dirname, '../../resources/icon.png'),
+    backgroundColor: '#0e141f',
+    icon: join(__dirname, '../../resources/progression/icon.png'),
     titleBarStyle: 'hidden',
-    titleBarOverlay: {
-      color: '#1a1a1a',
-      symbolColor: '#ffffff',
-      height: 32
-    },
+    title: 'The Progression',
+    ...(process.platform === 'darwin'
+      ? { trafficLightPosition: { x: 16, y: 17 } }
+      : { titleBarOverlay: { color: '#151e2c', symbolColor: '#ffffff', height: 32 } }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -122,6 +121,10 @@ function createWindow(): void {
   }
 }
 
+app.setName('The Progression')
+const userData = join(app.getPath('appData'), 'The Progression')
+mkdirSync(userData, { recursive: true })
+app.setPath('userData', userData)
 setupCrashLog()
 
 // One app at a time: a second start (double-click again, start menu) only brings the open window to the front.
@@ -147,7 +150,7 @@ if (!app.requestSingleInstanceLock()) {
 
 app.whenReady().then(async () => {
   registerFileHandlers()
-  electronApp.setAppUserModelId('com.aimusic.studio')
+  electronApp.setAppUserModelId('com.einsphoton.theprogression')
 
   // The default Electron menu owns accelerators such as Ctrl+M (minimize) and the Edit/View
   // roles, which would swallow DAW shortcuts before the page sees them.
@@ -184,7 +187,11 @@ app.whenReady().then(async () => {
   if (mainWindow) setupUpdater(mainWindow, () => serverManager.stop())
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (BrowserWindow.getAllWindows().length === 0) {
+      allowClose = false
+      if (!serverManager.isReady()) void serverManager.start()
+      createWindow()
+    }
   })
 })
 
@@ -192,7 +199,11 @@ app.whenReady().then(async () => {
 // seconds for them), then the app quits; if anything still holds it, it is ended for sure. Before, an app left
 // running in the background (seen in the Task Manager) kept the next start from opening any window.
 app.on('window-all-closed', async () => {
-  if (process.platform === 'darwin') { await serverManager.stop(); return }
+  if (process.platform === 'darwin') {
+    stopPluginHost()
+    await serverManager.stop()
+    return
+  }
   quitting = setTimeout(() => { endSession(); app.exit(0) }, 8000)
   quitting.unref?.()
   try { stopPluginHost() } catch { /* already gone */ }

@@ -1,19 +1,21 @@
 {
   "name": "desktop",
-  "version": "1.0.114",
-  "description": "AI Music Studio - free, open-source music studio with local AI song and loop generation",
-  "homepage": "https://github.com/pierrecinema/ai-music-studio",
-  "author": "pierrecinema",
+  "version": "0.1.0",
+  "description": "The Progression desktop music studio",
+  "homepage": "https://github.com/Einsphoton/TheProgression",
+  "author": "Einsphoton",
   "private": true,
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build && electron-builder --win nsis --publish never",
+    "build": "electron-vite build",
     "build:linux": "electron-vite build && electron-builder --linux AppImage --publish never",
     "preview": "electron-vite preview",
     "preview:browser": "vite --config vite.browser.config.ts",
     "test": "esbuild tests/studio.test.ts --bundle --platform=node --outfile=out/tests/studio.cjs --log-level=warning && node out/tests/studio.cjs",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p src/renderer/tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p src/renderer/tsconfig.json",
+    "build:win": "electron-vite build && electron-builder --win nsis --x64 --publish never",
+    "build:mac": "electron-vite build && electron-builder --mac dmg zip --arm64 --publish never"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.30.0",
@@ -47,10 +49,11 @@
     "vite": "^5.0.11"
   },
   "build": {
-    "appId": "com.aimusic.studio",
-    "productName": "AI Music Studio",
+    "appId": "com.einsphoton.theprogression",
+    "productName": "The Progression",
     "npmRebuild": false,
-    "copyright": "Copyright © 2026 pierrecinema · GPL-3.0 · github.com/pierrecinema/ai-music-studio",
+    "afterPack": "resources/progression/sign-local-macos.cjs",
+    "copyright": "The Progression · Based on AI Music Studio © 2026 pierrecinema · GPL-3.0",
     "directories": {
       "output": "../../dist"
     },
@@ -86,23 +89,23 @@
           ]
         }
       ],
-      "icon": "resources/icon.ico",
+      "icon": "resources/progression/icon.ico",
       "requestedExecutionLevel": "asInvoker",
-      "artifactName": "AIMusicStudio-Setup-${version}.${ext}"
+      "artifactName": "TheProgression-${version}-windows-${arch}-setup.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "installerIcon": "resources/icon.ico",
-      "uninstallerIcon": "resources/icon.ico",
-      "installerHeaderIcon": "resources/icon.ico",
+      "installerIcon": "resources/progression/icon.ico",
+      "uninstallerIcon": "resources/progression/icon.ico",
+      "installerHeaderIcon": "resources/progression/icon.ico",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "AI Music Studio",
-      "include": "resources/installer.nsh"
+      "shortcutName": "The Progression",
+      "include": "resources/progression/installer.nsh"
     },
     "linux": {
-      "executableName": "ai-music-studio",
+      "executableName": "the-progression",
       "target": [
         {
           "target": "AppImage",
@@ -112,13 +115,25 @@
         }
       ],
       "category": "AudioVideo",
-      "icon": "resources/icon.png",
-      "artifactName": "AIMusicStudio-${version}.${ext}"
+      "icon": "resources/progression/icon.png",
+      "artifactName": "TheProgression-${version}-linux-${arch}.${ext}"
     },
     "publish": {
       "provider": "github",
-      "owner": "pierrecinema",
-      "repo": "ai-music-studio"
+      "owner": "Einsphoton",
+      "repo": "TheProgression"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.music",
+      "icon": "resources/progression/icon.icns",
+      "artifactName": "TheProgression-${version}-macos-${arch}.${ext}",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "The Progression uses the microphone to record audio into your project."
+      }
     }
   }
 }

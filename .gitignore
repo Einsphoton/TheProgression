@@ -29,3 +29,6 @@ phbuild/
 result
 result-*
 /.direnv/
+
+# Local UI verification captures
+/output/playwright/

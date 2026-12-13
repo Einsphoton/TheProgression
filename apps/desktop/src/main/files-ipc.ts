@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSy
 import { tmpdir } from 'os'
 import { basename, dirname, join } from 'path'
 
-const FEEDBACK_URL = 'https://github.com/pierrecinema/ai-music-studio/issues/new'
+const FEEDBACK_URL = 'https://github.com/Einsphoton/TheProgression/issues/new'
 
 export function crashLogPath(): string {
   return join(app.getPath('userData'), 'logs', 'crash.log')
@@ -52,7 +52,7 @@ function tail(path: string, maxBytes: number): string {
 function collectDiag(extra: string): string {
   const logs = join(app.getPath('userData'), 'logs')
   return [
-    `AI Music Studio v${app.getVersion()} · ${process.platform} ${process.getSystemVersion?.() ?? ''} · ${new Date().toISOString()}`,
+    `The Progression v${app.getVersion()} · ${process.platform} ${process.getSystemVersion?.() ?? ''} · ${new Date().toISOString()}`,
     `Detailed log: ${diagEnabled() ? 'on' : 'off'}`,
     '',
     extra,

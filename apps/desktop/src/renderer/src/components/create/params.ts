@@ -190,7 +190,10 @@ export function paramsFromSettings(settings: Record<string, unknown>, song: { pr
 }
 
 // Request body for POST /music/generate (snake_case, matches the Python model)
+export const isExternalMusicEngine = (id: string): boolean => id === 'ace-music-v1-flash' || id === 'yue2'
+
 export function toRequest(p: MusicParams): Record<string, unknown> {
+  const external = isExternalMusicEngine(p.engine)
   return {
     ui_settings: settingsOf(p),
     engine: p.engine,
@@ -211,11 +214,11 @@ export function toRequest(p: MusicParams): Record<string, unknown> {
     bpm: int(p.bpm, 30, 300),
     key: p.key || null,
     time_signature: p.timeSignature || null,
-    source_track: p.sourceTrack || null,
+    source_track: external ? null : p.sourceTrack || null,
     source_task: p.sourceTask,
     source_strength: p.sourceStrength,
-    timbre_reference: p.timbreReference || null,
-    loras: Object.entries(p.selectedLoras).map(([id, strength]) => ({ id, strength })),
+    timbre_reference: external ? null : p.timbreReference || null,
+    loras: external ? [] : Object.entries(p.selectedLoras).map(([id, strength]) => ({ id, strength })),
     lora_layers: p.loraLayers,
     think: (p.engine === 'ace-step-cpp' || p.engine === 'ace-step-cpp-xl') ? p.fastPlan : p.think,
     steps: (p.engine === 'ace-step-cpp' || p.engine === 'ace-step-cpp-xl') ? p.fastSteps : p.steps,

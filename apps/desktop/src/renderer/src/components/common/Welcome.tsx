@@ -86,7 +86,7 @@ export function Welcome(): React.ReactElement | null {
           </div>
         )}
 
-        <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)' }}>{tr('Welcome to AI Music Studio')}</div>
+        <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)' }}>{tr('Welcome to {name}').replace('{name}', 'The Progression')}</div>
         <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
           {tr('Found a problem or have an idea? Press Feedback at the bottom right: your reports make the app better.')}
           {cap

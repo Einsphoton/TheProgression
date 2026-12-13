@@ -84,7 +84,7 @@ export function SetupWizard({ status, onClose, onFinish }: { status: EngineStatu
       <div style={{ width: 'min(920px, 100%)', height: 'min(600px, 100%)', display: 'grid', gridTemplateColumns: '230px 1fr', background: 'var(--bg-primary)', border: '1px solid var(--border-mid)', borderRadius: 14, overflow: 'hidden', boxShadow: '0 30px 80px rgba(0,0,0,0.6)' }}>
         {/* the steps */}
         <div style={{ background: 'linear-gradient(180deg, var(--bg-secondary), var(--bg-primary))', borderRight: '1px solid var(--border)', padding: '26px 20px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ fontSize: 11, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>AI Music Studio</div>
+          <div style={{ fontSize: 11, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>The Progression</div>
           <div style={{ fontSize: 19, fontWeight: 800, color: 'var(--text-primary)', marginBottom: 22 }}>{tr('Setup')}</div>
           {rail.map(([id, label], i) => {
             const pos = order.indexOf(step), mine = order.indexOf(id)
@@ -106,7 +106,7 @@ export function SetupWizard({ status, onClose, onFinish }: { status: EngineStatu
           {step === 'check' && (
             <>
               <div>
-                <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-primary)' }}>{tr('Welcome to AI Music Studio')}</div>
+                <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-primary)' }}>{tr('Welcome to {name}').replace('{name}', 'The Progression')}</div>
                 <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 6, lineHeight: 1.55 }}>{tr('The app gets itself ready in a few minutes. First, what this computer brings along:')}</div>
               </div>
               <div>

@@ -19,6 +19,7 @@ permissions:
 
 jobs:
   build-windows:
+    if: github.repository == 'pierrecinema/ai-music-studio'
     name: "acestep.cpp (Windows x64, Vulkan and CPU)"
     runs-on: windows-latest
     steps:

@@ -47,8 +47,9 @@ export interface MusicJob {
   cancel?: boolean                      // Cancel was pressed, the job stops at the next step
   created?: number; started?: number; updated?: number; stage_started?: number; downloaded_mb?: number
 }
+export interface EngineConnections { flash: string; yue2: string }
 export interface MusicEngineInfo {
-  id: string; name: string; kind: 'built-in' | 'planned'; description: string; license: string
+  id: string; name: string; kind: 'built-in' | 'planned' | 'external'; description: string; license: string
   vocals: boolean; max_seconds: number; status: 'ready' | 'slow' | 'unavailable'; reason: string; usable: boolean; installed?: boolean
   min_ram: number; vram: number; note: string; recommended?: boolean; accel?: string
 }
@@ -247,6 +248,8 @@ export const api = {
     job: (id: string) => get<MusicJob>(`/music/jobs/${id}`),
     activeJobs: () => get<{ jobs: Array<{ id: string; status: string; created?: number }> }>('/music/jobs'),
     cancel: (id: string) => post<{ cancelled: boolean; status: string }>(`/music/jobs/${id}/cancel`, {}),
+    engineConnections: () => get<EngineConnections>('/music/engine-connections'),
+    saveEngineConnections: (body: EngineConnections) => send<EngineConnections>('PUT', '/music/engine-connections', body),
     engines: () => get<{ engines: MusicEngineInfo[]; recommended: string; gpu_path: boolean; gpu_models: string[] }>('/music/engines'),
     // the backend's view of the LoRAs: the same code that loads them decides which model each one fits
     loras: () => get<{ dir: string; loras: Array<{ id: string; family?: Lora['family'] }> }>('/music/loras'),
