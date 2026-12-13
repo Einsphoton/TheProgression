@@ -782,6 +782,11 @@ export function CreateMusic(): React.ReactElement {
                 </div>
               </RackRow>
             )}
+            {p.engine === 'ace-music-flash' && (
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', padding: '2px 8px 6px', lineHeight: 1.5 }}>
+                {tr('Made by the ACE Music app on this PC:')} <a href="https://acemusic.ai" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>ACE Music</a>. {tr('Install and start it first.')}
+              </div>
+            )}
             {gpuModels.includes(p.engine) && (
               <RackRow k={tr("Compute")} help={hp("Compute")}>
                 <select value={p.compute} onChange={(e) => set('compute', e.target.value as MusicParams['compute'])} style={full}>
@@ -833,11 +838,13 @@ export function CreateMusic(): React.ReactElement {
               </>
             )}
             {/* the Turbo engine always renders with 8 steps: the slider would do nothing there; the fast engine can try more */}
+            {p.engine !== 'ace-music-flash' && (
             <RackRow k={tr("Steps")} help={hp("Steps")} title={p.engine === 'ace-step-1.5' ? tr("The Turbo model always renders with 8 steps.") : fast ? tr("The Turbo models are made for 8 steps. More steps take longer (8 steps is about 30 seconds of the song on a fast card) and can sound cleaner or not.") : tr("More steps are slower and usually cleaner. Turbo models need only about 8.")}>
               <input type="range" min={fast ? 8 : 4} max={fast ? 50 : 100} step={1} value={p.engine === 'ace-step-1.5' ? 8 : fast ? p.fastSteps : p.steps} disabled={p.engine === 'ace-step-1.5'}
                 onChange={(e) => set(fast ? 'fastSteps' : 'steps', Number(e.target.value))} style={{ flex: 1, accentColor: 'var(--accent)', opacity: p.engine === 'ace-step-1.5' ? 0.45 : 1 }} />
               <span style={{ ...lcdBox, width: 44, textAlign: 'center' }}>{p.engine === 'ace-step-1.5' ? 8 : fast ? p.fastSteps : p.steps}</span>
             </RackRow>
+            )}
             <RackRow k={tr("Takes")} help={hp("Takes")} title={tr("How many songs and how many versions of each song to make. Songs are separate plans, versions are renders of each plan with the next seeds.")}>
               <LabeledStepper label={tr('Songs')} value={p.songs} min={1} max={8} onChange={(v) => set('songs', v)} />
               <LabeledStepper label={tr('Versions')} value={p.variations} min={1} max={8} onChange={(v) => set('variations', v)} />

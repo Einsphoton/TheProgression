@@ -2557,5 +2557,8 @@
   "Careful with advice on GitHub:": "Vorsicht mit Ratschlägen auf GitHub:",
   "only the owner (pierrecinema) and the assistant Claude answer in the issues of this project. Spam accounts post fake “fixes” with PowerShell commands. Never run a command from a comment.": "In den Issues dieses Projekts antworten nur der Besitzer (pierrecinema) und der Assistent Claude. Spam-Konten posten falsche „Lösungen“ mit PowerShell-Befehlen. Führe nie einen Befehl aus einem Kommentar aus.",
   "This is your favourite model: Create starts with it. Click to remove the star.": "Das ist dein Favorit: Create startet immer mit diesem Modell. Klick entfernt den Stern.",
-  "Make this model your favourite: Create starts with it every time.": "Dieses Modell zum Favoriten machen: Create startet jedes Mal damit."
+  "Make this model your favourite: Create starts with it every time.": "Dieses Modell zum Favoriten machen: Create startet jedes Mal damit.",
+  "Made by the ACE Music app on this PC:": "Erzeugt von der ACE-Music-App auf diesem PC:",
+  "Install and start it first.": "Installiere und starte sie zuerst.",
+  "Optional song model:": "Optionales Song-Modell:"
 }

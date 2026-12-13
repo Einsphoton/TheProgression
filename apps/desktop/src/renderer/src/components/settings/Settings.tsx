@@ -566,6 +566,9 @@ function AboutTab(): React.ReactElement {
           {link('coffee', '☕ Buy me a coffee', true)}
         </div>
       </div>
+      <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6 }}>
+        {tr('Optional song model:')} <a href="https://acemusic.ai" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>ACE Music</a> (ACE Music v1 Flash, Community License).
+      </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {link('home', 'Project page')}
         {link('releases', 'All versions')}

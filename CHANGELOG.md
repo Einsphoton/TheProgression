@@ -3,6 +3,12 @@
 What changed in each version of AI Music Studio. The release workflow puts the section of the released version
 on its GitHub release page, so every version needs a `## <version>` section here before it is released.
 
+## 1.0.118
+
+### New
+
+- **ACE Music v1 Flash (#365, idea by topcheese).** A new entry in the **Model** list of Create: songs with vocals in many languages, very fast on a modern graphics card. It runs in the free **ACE Music** app (https://acemusic.ai) on your PC, so install and start that app first; AI Music Studio then sends it your style, lyrics and length and puts the song in the Library. The model list shows whether the app is running. Needs a graphics card with 8 GB or more (NVIDIA / AMD / Apple). The credit "ACE Music" with its link is shown in Create and in **Settings → About**. Written from the ACE Music API documentation and not yet tested with the real program: feedback welcome.
+
 ## 1.0.117
 
 ### New
