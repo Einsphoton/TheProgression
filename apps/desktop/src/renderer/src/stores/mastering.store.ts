@@ -15,8 +15,10 @@ export interface AlbumSettings {
   tone: boolean                   // also even out lows and highs (gently)
   title: string                   // the album's name (file name and tag)
   artist: string
+  exportRoot?: string             // the folder the albums are exported into (one subfolder per album, named after it)
+  autoEven?: boolean              // even the album out by itself before every export
 }
-const defaultAlbum = (): AlbumSettings => ({ songs: [], gapSec: 2, keep: 0.3, tone: true, title: '', artist: '' })
+const defaultAlbum = (): AlbumSettings => ({ songs: [], gapSec: 2, keep: 0.3, tone: true, title: '', artist: '', exportRoot: '', autoEven: false })
 
 interface MasteringState {
   files: MasterFile[]             // open files (tabs)

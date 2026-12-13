@@ -3,6 +3,13 @@
 What changed in each version of AI Music Studio. The release workflow puts the section of the released version
 on its GitHub release page, so every version needs a `## <version>` section here before it is released.
 
+## 1.0.117
+
+### New
+
+- **Album mastering: export folder.** The album export now remembers its **Export folder** (asked once, change it with **Change…**) and writes every album into a subfolder named after the album title, so you no longer pick a folder each time. Idea by topcheese (#366).
+- **Album mastering: Even out automatically before export.** A new tick in the album options evens the album out (loudness and tone, like **Even out the album**) before every export, so you do not have to press it each time. The tick is remembered.
+
 ## 1.0.116
 
 ### New

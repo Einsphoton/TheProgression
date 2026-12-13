@@ -1810,3 +1810,11 @@ Mit Mikrofon oder Audio-Interface und MIDI-Keyboard.
 2. Darauf klicken: alle Tabs sind weg, die Seite ist leer, die Dateien bleiben auf der Platte; „Zuletzt…“ listet sie weiter.
 3. Einen Song wieder öffnen: alles wie vorher (seine Kette ist noch da).
 
+## 181. Version 1.0.117: Album-Export merkt sich den Ordner
+
+1. Mastering → Album: Songs hinzufügen, Albumtitel eintragen (z. B. „Mein Album“). Unten bei den Optionen steht „Exportordner: wird beim ersten Export gefragt“.
+2. „Album exportieren…“: der Ordner wird einmal gefragt; die Songs liegen danach in `<gewählter Ordner>\Mein Album\` als „01 - Titel“. Der Ordner steht jetzt neben „Ändern…“.
+3. Den Titel ändern und noch einmal exportieren: kein Ordnerdialog, neuer Unterordner mit dem neuen Titel. Titel leer: Unterordner „Album“. Sonderzeichen im Titel (: ? / usw.) werden weggelassen.
+4. „Ändern…“ wählt einen anderen Basisordner; die App neu starten: er ist noch da.
+5. Haken „Vor dem Export automatisch angleichen“: der Export gleicht das Album erst an (Fortschritt „Evening out the album“) und schreibt dann die Dateien; der Haken bleibt nach einem Neustart gesetzt. Ohne Haken: Verhalten wie vorher.
+

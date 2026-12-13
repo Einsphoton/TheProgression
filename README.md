@@ -35,9 +35,10 @@ AI Music Studio is free and stays free, made in my spare time. If it saves you t
 
 ## What's new
 
-### New in 1.0.116: Close all songs in Mastering
+### New in 1.0.117: Album export that remembers
 
-- **Mastering → One song:** a **Close all** button closes every open song at once.
+- **Album mastering:** the export folder is remembered and each album goes into its own subfolder named after the album; a new tick **Even out automatically before export** does the evening out by itself.
+- Since 1.0.116: **Mastering → One song:** a **Close all** button closes every open song at once.
 - Since 1.0.115: **VST2 plugins** (64-bit and 32-bit) no longer take the plugin host down when they are loaded; the sound is clean (before: "The plugin host was stopped", reported in #332).
 - Since 1.0.114: **Create → MP3/FLAC and fades** work on PCs without their own ffmpeg: the app fetches one itself.
 - Since 1.0.113: **album mastering:** a **Clear all** button takes every song off the album; long lists (28 songs and more) no longer run the app out of memory.
@@ -395,7 +396,7 @@ Switch language in **Settings → General → Language**:
 
 ## Code signing policy
 
-The Windows installer is **not code-signed yet**, so Windows SmartScreen warns on the first install (see *Easy Windows installation*). We applied to the [SignPath Foundation](https://signpath.org) for free code signing for open-source projects; they asked us to come back once the project is better known, and we will reapply. You can help: a ⭐ on GitHub, a post or a video about the app all count. When signing is in place, these rules apply:
+The Windows installer is **not code-signed yet**, so Windows SmartScreen warns on the first install (see *Easy Windows installation*). We applied to the [SignPath Foundation](https://signpath.org) for free code signing for open-source projects; the first application (November 2026) was declined because the project was not yet well known, and we have applied again (December 2026). You can help: a ⭐ on GitHub, a post or a video about the app all count. When signing is in place, these rules apply:
 
 - Only installers built by the GitHub Actions workflow `.github/workflows/release.yml` from this repository are signed; nothing built elsewhere.
 - Committers and reviewers: [pierrecinema](https://github.com/pierrecinema) (owner; changes are made with the help of AI coding tools and merged by the owner's instruction)
