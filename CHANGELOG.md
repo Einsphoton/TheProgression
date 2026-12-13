@@ -3,6 +3,12 @@
 What changed in each version of AI Music Studio. The release workflow puts the section of the released version
 on its GitHub release page, so every version needs a `## <version>` section here before it is released.
 
+## 1.0.116
+
+### New
+
+- **Mastering → One song: Close all.** A **Close all** button next to **Open…** closes every open song at once (the files stay where they are). It shows when two or more songs are open. Idea by the owner while testing 1.0.115.
+
 ## 1.0.115
 
 ### Fixed

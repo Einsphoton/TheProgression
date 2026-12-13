@@ -18,7 +18,7 @@ plugin needed); what you hear while playing is exactly what is written to the fi
 - **Drag** audio files (WAV, MP3, FLAC, OGG, M4A, AIFF) from the Explorer onto the page, or press **Open…**.
 - **Library:** the **Mastering** button on a song. **Create music:** **Mastering** under a result.
   **Studio:** **File → Send song to Mastering** (renders the mix and opens it here).
-- Open songs are tabs at the top (× closes one); **Recent…** lists the last 12.
+- Open songs are tabs at the top (× closes one, **Close all** closes all of them at once); **Recent…** lists the last 12.
 
 **Big files:** a WAV from 64 MB up is read in pieces with a progress bar. A WAV that is too big for the memory (from about 2 hours 10 minutes at 48 kHz, for example a 3 hour DJ set) stays on the disk, like in Audacity or WaveLab: opening reads it once (waveform and loudness of the whole song), playing streams it through the chain, zooming in loads a finer waveform, and **Export…** masters it 5 minutes at a time and writes the formats from the file (files above 4 GB too; the formats are written by ffmpeg, so a very long song needs it, it is installed on first use). For such a song the *after* values and the assistant look at 8 pieces of one minute spread over the song, and cutting / editing is not available. Other formats (MP3, FLAC…) are decoded in one step and show a moving bar; they must fit into the memory.
 
