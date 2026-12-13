@@ -27,6 +27,7 @@ static HWND editor = nullptr;
 
 static void processReplacing (Eff*, float** in, float** out, int32_t n)
 {
+    static int calls = 0; if (calls++ < 3) { std::fprintf (stderr, "[vst2] processReplacing frames=%d in=%p out=%p\n", n, (void*) in, (void*) out); std::fflush (stderr); }
     for (int c = 0; c < 2; ++c)
         for (int i = 0; i < n; ++i)
             out[c][i] = in[c][i] * gain;
@@ -46,8 +47,9 @@ static LRESULT CALLBACK wndProc (HWND h, UINT m, WPARAM w, LPARAM l)
     return DefWindowProcA (h, m, w, l);
 }
 
-static intptr_t dispatch (Eff* e, int32_t op, int32_t, intptr_t, void* p, float)
+static intptr_t dispatch (Eff* e, int32_t op, int32_t idx, intptr_t val, void* p, float)
 {
+    std::fprintf (stderr, "[vst2] dispatcher op=%d index=%d value=%lld ptr=%p\n", op, idx, (long long) val, p); std::fflush (stderr);
     static Rect rect { 0, 0, 120, 300 };
     switch (op)
     {
@@ -74,13 +76,15 @@ static intptr_t dispatch (Eff* e, int32_t op, int32_t, intptr_t, void* p, float)
     }
 }
 
-extern "C" __declspec (dllexport) Eff* VSTPluginMain (HostCallback)
+extern "C" __declspec (dllexport) Eff* VSTPluginMain (HostCallback cb)
 {
+    std::fprintf (stderr, "[vst2] VSTPluginMain host=%p\n", (void*) cb); std::fflush (stderr);
     Eff* e = new Eff {};
     e->magic = 0x56737450;                  // 'VstP'
     e->dispatcher = dispatch; e->process = processReplacing; e->setParameter = setParameter; e->getParameter = getParameter;
     e->numPrograms = 1; e->numParams = 1; e->numInputs = 2; e->numOutputs = 2;
     e->flags = 1 | 16;                      // has editor | can replace
     e->uniqueID = 0x41744732; e->version = 1; e->processReplacing = processReplacing;
+    std::fprintf (stderr, "[vst2] VSTPluginMain returns %p\n", (void*) e); std::fflush (stderr);
     return e;
 }
