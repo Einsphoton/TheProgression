@@ -34,9 +34,20 @@ def only_known(cls, values: dict) -> dict:
     return {k: v for k, v in values.items() if k in names and v is not None}
 
 
+def select_device(torch) -> str:
+    if torch.cuda.is_available():
+        return "cuda"
+    mps = getattr(torch.backends, "mps", None)
+    if sys.platform == "darwin" and mps is not None and mps.is_available():
+        return "mps"
+    return "cpu"
+
+
 def main() -> int:
     req = json.load(open(sys.argv[1], encoding="utf-8"))
     os.environ.setdefault("ACESTEP_INIT_LLM", "false")          # DiT only: no language model, less memory
+    if sys.platform == "darwin":
+        os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
     if req.get("checkpoints"):
         os.environ.setdefault("ACESTEP_CHECKPOINTS_DIR", req["checkpoints"])
     # the model is downloaded only once (about 10 GB, kept in the checkpoints folder); say which of the two happens
@@ -65,8 +76,7 @@ def main() -> int:
                   "tick ACE-Step 1.5 → Install selected.")
         return 1
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    say(stage="load", text=f"Loading ACE-Step 1.5 on the {'graphics card' if device == 'cuda' else 'processor'}.")
+    device = select_device(torch)
     dit = AceStepHandler()
     init = {"project_root": req["repo"], "config_path": req.get("model", "acestep-v15-turbo"), "device": device}
     try:
@@ -81,6 +91,8 @@ def main() -> int:
     except Exception as e:  # noqa: BLE001
         say(error=f"ACE-Step 1.5 could not load the model: {type(e).__name__}: {e}")
         return 1
+    device = str(getattr(dit, "device", device))
+    say(device=device)
     llm = LLMHandler()                                             # not initialised: no language model
     if req.get("lora_path"):
         name = req.get("lora_name") or os.path.basename(req["lora_path"])
@@ -111,18 +123,20 @@ def main() -> int:
         if seconds is None:
             return 1
         say(done=True, seconds=round(seconds, 2), index=index)
-        free_memory(torch)
+        free_memory(torch, device)
     return 0
 
 
-def free_memory(torch) -> None:
+def free_memory(torch, device: str) -> None:
     """After each take: give back what the last song used (on a PC with 12 GB RAM the fourth of four takes ran out
     of memory while decoding, because the earlier takes' buffers were still held)."""
     import gc
     gc.collect()
     try:
-        if torch.cuda.is_available():
+        if device.startswith("cuda"):
             torch.cuda.empty_cache()
+        elif device == "mps":
+            torch.mps.empty_cache()
     except Exception:  # noqa: BLE001 - nothing to free
         pass
 

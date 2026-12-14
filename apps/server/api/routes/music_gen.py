@@ -722,9 +722,9 @@ def _dir_mb(path: str) -> float:
     return total / 1024**2
 
 
-def _watch_downloads(job: dict, stop: threading.Event) -> None:
+def _watch_downloads(job: dict, stop: threading.Event, checkpoints: str | None = None) -> None:
     """While a model loads for the first time, report how many MB arrived on disk."""
-    dirs = [d for d in (str(MODEL_DIR), os.environ.get("HF_HOME") or os.path.expanduser("~/.cache/huggingface")) if d]
+    dirs = [checkpoints] if checkpoints else [str(MODEL_DIR), os.environ.get("HF_HOME") or os.path.expanduser("~/.cache/huggingface")]
     start = sum(_dir_mb(d) for d in dirs if os.path.isdir(d))
     while not stop.wait(2.0):
         if job.get("cancel"):
@@ -1175,9 +1175,12 @@ def _run_ace15_job(job_id: str, req: GenerateMusicRequest) -> None:
     with _gen_lock:
         job["status"] = "running"
         job["started"] = time.time()
-        job["device"] = _device_text()
+        # PyTorch runs in the ACE-Step environment. Let that process report its actual device.
+        if cpp:
+            job["device"] = _device_text()
         stop_watch = threading.Event()
-        threading.Thread(target=_watch_downloads, args=(job, stop_watch), daemon=True).start()
+        checkpoints = (os.environ.get("ACESTEP_CHECKPOINTS_DIR") or os.environ.get("AMS_ACE15_CKPT")) if not cpp else None
+        threading.Thread(target=_watch_downloads, args=(job, stop_watch, checkpoints), daemon=True).start()
         try:
             # all takes in one run of the engine: the model (several GB) is loaded once, not once per song
             seeds = [random.randint(0, 2**31 - 1) if req.randomize_seed else base_seed + i for i in range(total)]
@@ -1216,13 +1219,17 @@ def _run_ace15_job(job_id: str, req: GenerateMusicRequest) -> None:
                 job["results"] = list(results)
                 current["i"] = i + 1
 
+            def report_device(device: str) -> None:
+                job["device"] = {"mps": "Apple GPU (Metal/MPS)", "cpu": "CPU"}.get(device, device.upper())
+
             try:
                 generate_ace15(
                     song, wavs[0], more=[{"seed": seeds[i], "out": wavs[i]} for i in range(1, total)], on_done=done,
                     on_stage=lambda st, tx: _stage(job, st, f"{label(current['i'])}{tx}"),
                     on_step=lambda d, t: _stage(job, "render", job.get("stage_text") or f"{label(current['i'])}composing the song", d, t),
                     on_proc=lambda pr: _procs.__setitem__(job_id, pr),
-                    on_warning=lambda w: None if w in warnings else warnings.append(w))
+                    on_warning=lambda w: None if w in warnings else warnings.append(w),
+                    **({} if cpp else {"on_device": report_device}))
             except Exception as e:
                 job.update(status="error", error=_short(e), warnings=warnings, results=results)
                 return

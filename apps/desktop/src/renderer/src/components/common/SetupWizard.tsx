@@ -11,7 +11,7 @@ const BASE = ['core', 'torch', 'demucs', 'basicpitch', 'matchering', 'whisper']
 const PACKAGES: Array<{ id: PackageId; title: string; text: string; groups: string[]; gbCpu: number; gbGpu: number; features: string[] }> = [
   { id: 'recommended', title: 'Recommended', text: 'Everything for producing: Studio, stem splitting, Audio → MIDI, mastering, karaoke. Music generation can be added later.',
     groups: BASE, gbCpu: 5, gbGpu: 8, features: ['Studio and mixer', 'Stem Splitter', 'Audio → MIDI', 'Mastering', 'Karaoke'] },
-  { id: 'full', title: 'Everything', text: 'Also the music AI (songs with vocals from your lyrics), the built-in singers and the AI instruments. Large: the music model loads on the first song.',
+  { id: 'full', title: 'Everything', text: 'Includes ACE-Step 1.5, built-in singers and AI instruments. ACE-Step downloads about 10 GB of model weights on the first song.',
     groups: [...BASE, 'separator', 'ace15', 'singer', 'voicechange', 'aiinst'], gbCpu: 25, gbGpu: 29, features: ['All of "Recommended"', 'Create music (ACE-Step 1.5)', 'Built-in singers', 'Songs sung by the built-in voices', 'AI instruments', 'Fast vocal separation'] },
   { id: 'studio', title: 'Studio only', text: 'The DAW, Piano Roll, mixer, VST plugins and sound packs, without any AI. Nothing is installed now; AI engines can be added any time.',
     groups: [], gbCpu: 0, gbGpu: 0, features: ['Studio, Piano Roll, mixer', 'VST plugins', 'Sound packs'] },

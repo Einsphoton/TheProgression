@@ -301,7 +301,7 @@ function ProgressPanel({ job }: { job: MusicJob }): React.ReactElement {
         <div style={{ fontSize: 10.5, color: 'var(--text-muted)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           <span>{known !== null ? `${Math.round(known * 100)} %` : tr('Working…')}{eta !== null ? ` · ${tr('about')} ${mmss(eta)} ${tr('left')}` : ''} · {tr('Running')} {mmss(elapsed)}</span>
           {job.device && <span>{job.device}</span>}
-          {usage && usage.swap_percent > 30 && <span style={{ color: 'var(--orange)' }}>{tr('Memory is full: the PC is swapping to disk, expect it to crawl.')}</span>}
+          {usage?.memory_pressure_high && <span style={{ color: 'var(--orange)' }}>{tr('System memory pressure is high. Generation may slow down.')}</span>}
         </div>
       </div>
       <button className="btn btn-ghost" style={{ fontSize: 11 }} title={tr("Watch downloads in Settings \u2192 Models")}

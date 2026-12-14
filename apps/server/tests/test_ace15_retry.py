@@ -1,16 +1,30 @@
 """ACE-Step 1.5 with several takes: when memory runs out part way, the rest is made by a fresh worker."""
 import os
 import sys
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from services import music_engines  # noqa: E402
+from services import ace15_worker, music_engines  # noqa: E402
+
+
+def test_ace15_prefers_mps_on_mac_when_cuda_is_unavailable(monkeypatch):
+    torch = SimpleNamespace(
+        cuda=SimpleNamespace(is_available=lambda: False),
+        backends=SimpleNamespace(mps=SimpleNamespace(is_available=lambda: True)),
+    )
+    monkeypatch.setattr(ace15_worker.sys, "platform", "darwin")
+    assert ace15_worker.select_device(torch) == "mps"
+    torch.backends.mps.is_available = lambda: False
+    assert ace15_worker.select_device(torch) == "cpu"
+    torch.cuda.is_available = lambda: True
+    assert ace15_worker.select_device(torch) == "cuda"
 
 
 def test_memory_error_restarts_for_the_remaining_takes(monkeypatch):
     calls = []
 
-    def fake_run(song, wav, on_stage, on_step, on_proc, log, on_warning, more, on_done):
+    def fake_run(song, wav, on_stage, on_step, on_proc, log, on_warning, more, on_done, on_device):
         outs = [wav] + [m["out"] for m in more]
         calls.append(outs)
         # first run: 3 takes finish, then the 4th runs out of memory

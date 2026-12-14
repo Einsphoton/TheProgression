@@ -450,7 +450,7 @@ MEMORY_WORDS = ("not enough memory", "defaultcpuallocator", "out of memory", "14
 
 
 def generate_ace15(song: dict, wav_path: str, on_stage=None, on_step=None, on_proc=None, log=print, on_warning=None,
-                   more: list[dict] | None = None, on_done=None) -> float:
+                   more: list[dict] | None = None, on_done=None, on_device=None) -> float:
     """ACE-Step 1.5 with several takes. If memory runs out part way (a PC with 12 GB RAM made 3 of 4 takes), the
     finished takes are kept and the rest is made by a fresh worker process, which starts with all memory free."""
     takes = [{"seed": song.get("seed"), "out": wav_path}] + list(more or [])
@@ -471,7 +471,7 @@ def generate_ace15(song: dict, wav_path: str, on_stage=None, on_step=None, on_pr
                 on_done(index, secs)
         try:
             _run_ace15(dict(song, seed=takes[todo[0]]["seed"]), takes[todo[0]]["out"], on_stage, on_step, on_proc, log,
-                       on_warning, [takes[i] for i in todo[1:]], mark)
+                       on_warning, [takes[i] for i in todo[1:]], mark, on_device)
         except RuntimeError as e:
             left = [i for i in range(len(takes)) if i not in done]
             if attempt < 2 and done and left and any(w in str(e).lower() for w in MEMORY_WORDS):
@@ -486,7 +486,7 @@ def generate_ace15(song: dict, wav_path: str, on_stage=None, on_step=None, on_pr
 
 
 def _run_ace15(song: dict, wav_path: str, on_stage=None, on_step=None, on_proc=None, log=print, on_warning=None,
-               more: list[dict] | None = None, on_done=None) -> float:
+               more: list[dict] | None = None, on_done=None, on_device=None) -> float:
     """Run ACE-Step 1.5 (services/ace15_worker.py) in its own environment. Returns the song length in seconds.
 
     `song`: caption, lyrics, instrumental, seconds, bpm, key, time_signature, language, seed.
@@ -521,7 +521,7 @@ def _run_ace15(song: dict, wav_path: str, on_stage=None, on_step=None, on_proc=N
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if on_proc:
         on_proc(proc)                               # lets the caller stop it (Cancel button)
-    seconds_out, error, tail, last_text = None, None, [], ""
+    seconds_out, error, tail, last_text, device = None, None, [], "", ""
     assert proc.stdout is not None
     try:
         for line in proc.stdout:
@@ -538,6 +538,11 @@ def _run_ace15(song: dict, wav_path: str, on_stage=None, on_step=None, on_proc=N
                 continue
             if "error" in m:
                 error = m["error"]
+            elif m.get("device"):
+                device = str(m["device"])
+                log(f"[ACE-Step 1.5] device: {device}")
+                if on_device:
+                    on_device(device)
             elif m.get("warning"):
                 if on_warning:
                     on_warning(str(m["warning"]))
@@ -556,7 +561,9 @@ def _run_ace15(song: dict, wav_path: str, on_stage=None, on_step=None, on_proc=N
                 text = str(m.get("text") or "")
                 if text and text != last_text and on_stage:
                     last_text = text
-                    on_stage("render", text + (" (this part takes a few minutes on the processor; the bar stands still)" if "decod" in text.lower() else ""))
+                    if device == "cpu" and "decod" in text.lower():
+                        text += " (this part takes a few minutes on the processor; the bar stands still)"
+                    on_stage("render", text)
                 if on_step:
                     on_step(int(m["step"]), int(m.get("total", 100)))
     except BaseException:
