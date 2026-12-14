@@ -135,6 +135,7 @@ jobs:
         run: |
           test -f "release/TheProgression-${VERSION}-windows-x64-setup.exe"
           test -f "release/TheProgression-${VERSION}-macos-arm64.dmg"
+          test -f "release/latest.yml"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" release/* --clobber --repo "$GITHUB_REPOSITORY"
           else

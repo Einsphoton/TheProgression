@@ -15,6 +15,12 @@ The Progression 是基于 [AI Music Studio](https://github.com/pierrecinema/ai-m
 
 第一版使用 Windows 未签名安装包和 macOS 临时签名（ad-hoc）。macOS 在「设置 → AI 引擎」安装核心后端需要 Python 3.11 或 3.12。正式签名和公证需要开发者证书。
 
+## 在线更新
+
+桌面应用启动后会自动检查本仓库的 GitHub 正式版本，运行期间每 24 小时再检查一次。也可打开「设置 → 更新」点击「立即检查」。发现新版本且有适合当前设备的安装包时，应用会弹出提示。
+
+Windows 可在应用内下载，保存工程后点击「重启并安装」。macOS 点击提示中的「下载安装包」下载新版 DMG，再将应用拖入「应用程序」替换旧版。已安装 v0.1.0 的用户也可以从 [GitHub Releases](https://github.com/Einsphoton/TheProgression/releases) 下载新版。
+
 ## 生成音乐
 
 在「创作音乐 → 模型」中切换引擎。生成结果会进入素材库，可再导入 Studio 工程。

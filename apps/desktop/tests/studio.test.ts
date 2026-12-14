@@ -51,6 +51,7 @@ import { mmss, stopAction } from '../src/renderer/src/audio/transport'
 import { execSuffix, isAiInstrumentsPython, pythonCandidates, pythonGuidance, pythonMinorFromVenv, pythonVersionFromOutput, sitePackagesPath, venvPythonPath } from '../src/main/platform'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs'
 import { pluginFolders } from '../src/main/plugin-folders'
+import { selectUpdate, updatePlatform } from '../src/main/update-release'
 import { parseWindowState, pickWindowState } from '../src/main/window-state'
 import { findBuild, pickBuild, planModels, installsOnlyAceCpp } from '../src/main/acecpp-files'
 import { scanSegment } from '../src/renderer/src/audio/dsp/scanSegment'
@@ -875,6 +876,32 @@ check('plugins: null and nameless entries are left out', cleanPlugins([null, { i
   check('Acid / Rave: the chord stays on the root for long stretches', new Set(song.chords.map((c) => c.root)).size <= 2)
   check('Acid / Rave: the instruments are in the list', TIMBRES.some((t) => t.id === 'acid') && TIMBRES.some((t) => t.id === 'rave'))
 }
+// GitHub versions are useful only once the installer for this platform has been uploaded.
+{
+  const win = 'TheProgression-0.1.10-windows-x64-setup.exe'
+  const mac = 'TheProgression-0.1.10-macos-arm64.dmg'
+  const asset = (name: string) => ({ name, state: 'uploaded', size: 42 })
+  const release = { tag_name: 'v0.1.10', draft: false, prerelease: false, assets: [asset(win), asset(mac), asset('latest.yml')] }
+  const windows = selectUpdate(release, '0.1.9', 'windows')
+  const macOS = selectUpdate(release, '0.1.9', 'macos')
+  check('updates: compare version components numerically and pin the Windows installer to the intended release',
+    windows?.version === '0.1.10' && windows.inApp &&
+    windows.downloadUrl === `https://github.com/Einsphoton/TheProgression/releases/download/v0.1.10/${win}`)
+  check('updates: use the macOS disk image and offer manual installation', macOS?.installer === mac && macOS.inApp === false)
+  check('updates: ignore older, identical, draft and prerelease versions',
+    selectUpdate(release, '0.2.0', 'windows') === null && selectUpdate(release, '0.1.10', 'windows') === null &&
+    selectUpdate({ ...release, draft: true }, '0.1.9', 'windows') === null &&
+    selectUpdate({ ...release, prerelease: true }, '0.1.9', 'windows') === null)
+  check('updates: a stable version supersedes its prerelease and metadata is optional for a browser download',
+    selectUpdate({ ...release, assets: [asset(win)] }, '0.1.10-rc.1', 'windows')?.inApp === false)
+  let incompleteRejected = false
+  try { selectUpdate({ ...release, assets: [asset(mac), { ...asset(win), state: 'new' }] }, '0.1.9', 'windows') } catch { incompleteRejected = true }
+  check('updates: wait for the matching installer to finish uploading', incompleteRejected)
+  check('updates: recognize only the published OS and architecture pairs',
+    updatePlatform('win32', 'x64') === 'windows' && updatePlatform('darwin', 'arm64') === 'macos' &&
+    updatePlatform('darwin', 'x64') === null && updatePlatform('linux', 'x64') === null)
+}
+
 // ── plugin folders per platform (Linux adaptation) ──
 {
   const win = pluginFolders('win32', '/home/andy')

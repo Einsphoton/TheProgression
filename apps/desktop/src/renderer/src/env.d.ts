@@ -1,3 +1,5 @@
+import type { DesktopUpdater } from '../../shared/update-state'
+
 export {}
 
 declare global {
@@ -179,17 +181,7 @@ declare global {
         clear: () => Promise<void>
         save: (text: string) => Promise<string | null>
       }
-      updater: {
-        check: () => Promise<void>
-        download: () => Promise<void>
-        install: () => Promise<void>
-        onChecking: (cb: () => void) => void
-        onAvailable: (cb: (info: { version: string; releaseDate: string }) => void) => void
-        onNotAvailable: (cb: () => void) => void
-        onProgress: (cb: (p: { percent: number; bytesPerSecond: number }) => void) => void
-        onDownloaded: (cb: (info: { version: string }) => void) => void
-        onError: (cb: (msg: string) => void) => void
-      }
+      updater: DesktopUpdater
     }
   }
 }

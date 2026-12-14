@@ -184,7 +184,7 @@ app.whenReady().then(async () => {
 
   createWindow()
 
-  if (mainWindow) setupUpdater(mainWindow, () => serverManager.stop())
+  setupUpdater(() => mainWindow, () => serverManager.stop())
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

@@ -15,6 +15,7 @@ import { McpTab } from './McpTab'
 import { ModelsTab } from './ModelsTab'
 import { HardwareTab } from './HardwareTab'
 import { tr, trf } from '../../i18n/tr'
+import { installDesktopUpdate, updateStatusText, useDesktopUpdate } from '../updater/useDesktopUpdate'
 
 const LANGUAGES = [
   { code: 'en', label: 'English' },
@@ -99,45 +100,15 @@ const TAB_EN: Partial<Record<string, string>> = { midi: 'MIDI', mcp: 'MCP', plug
 
 type SettingsTab = 'general' | 'midi' | 'plugins' | 'ai' | 'engines' | 'hardware' | 'models' | 'shortcuts' | 'audio' | 'mcp' | 'appearance' | 'updates' | 'help' | 'about'
 
-type UpdatePhase = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error'
-
 function UpdatesTab(): React.ReactElement {
-  const [phase, setPhase] = useState<UpdatePhase>('idle')
-  const [info, setInfo] = useState<{ version?: string; percent?: number; bps?: number; message?: string }>({})
-
-  const u = (window as unknown as { api: { updater: { check: () => void; download: () => void; install: () => void } } }).api?.updater
-
-  const checkNow = () => { setPhase('checking'); u?.check() }
-  const download = () => u?.download()
-  const install = () => u?.install()
-
-  React.useEffect(() => {
-    if (!u) return
-    const wa = window as unknown as { api: { updater: {
-      onChecking: (cb: () => void) => void
-      onAvailable: (cb: (i: { version: string }) => void) => void
-      onNotAvailable: (cb: () => void) => void
-      onProgress: (cb: (p: { percent: number; bytesPerSecond: number }) => void) => void
-      onDownloaded: (cb: (i: { version: string }) => void) => void
-      onError: (cb: (m: string) => void) => void
-    } } }
-    wa.api.updater.onChecking(() => setPhase('checking'))
-    wa.api.updater.onAvailable(i => { setPhase('available'); setInfo({ version: i.version }) })
-    wa.api.updater.onNotAvailable(() => { setPhase('idle'); setInfo({}) })
-    wa.api.updater.onProgress(p => { setPhase('downloading'); setInfo(prev => ({ ...prev, percent: p.percent, bps: p.bytesPerSecond })) })
-    wa.api.updater.onDownloaded(i => { setPhase('ready'); setInfo({ version: i.version }) })
-    wa.api.updater.onError(m => { setPhase('error'); setInfo({ message: m }) })
-  }, [])
-
-  const statusColor = phase === 'ready' ? 'var(--green)' : phase === 'error' ? 'var(--red)' : phase === 'available' ? 'var(--accent-light)' : 'var(--text-muted)'
-  const statusText = {
-    idle: tr('Up to date'),
-    checking: tr('Checking for updates…'),
-    available: trf('Update available: v{v}', { v: info.version ?? '' }),
-    downloading: trf('Downloading… {p}%', { p: info.percent ?? 0 }),
-    ready: trf('v{v} is ready to install', { v: info.version ?? '' }),
-    error: trf('Error: {m}', { m: info.message ?? '' })
-  }[phase]
+  const state = useDesktopUpdate()
+  const updater = window.api.updater
+  const release = 'release' in state ? state.release : undefined
+  const canDownload = release && (state.phase === 'available' || state.phase === 'error')
+  const checking = state.phase === 'checking'
+  const canCheck = state.phase !== 'unsupported' && state.phase !== 'ready' &&
+    state.phase !== 'downloading' && state.phase !== 'installing'
+  const statusColor = state.phase === 'error' ? 'var(--red)' : release ? 'var(--accent-light)' : 'var(--text-muted)'
 
   return (
     <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -146,11 +117,10 @@ function UpdatesTab(): React.ReactElement {
           {tr('Updates')}
         </div>
         <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-          {tr('Updates are looked for automatically and downloaded in the background.')}
+          {tr('Automatically checks the official The Progression releases on GitHub.')}
         </div>
       </div>
 
-      {/* Status card */}
       <div style={{
         background: 'var(--bg-elevated)', border: '1px solid var(--border-mid)',
         borderRadius: 8, padding: '14px 16px',
@@ -158,51 +128,38 @@ function UpdatesTab(): React.ReactElement {
       }}>
         <div style={{ width: 10, height: 10, borderRadius: '50%', background: statusColor, flexShrink: 0 }} />
         <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 12, color: 'var(--text-primary)', fontWeight: 600 }}>{statusText}</div>
-          {phase === 'downloading' && (
-            <div style={{ marginTop: 8, height: 4, background: 'var(--bg-tertiary)', borderRadius: 2, overflow: 'hidden' }}>
-              <div style={{ height: '100%', width: `${info.percent}%`, background: 'var(--accent)', borderRadius: 2, transition: 'width 400ms' }} />
-            </div>
-          )}
+          <div role="status" style={{ fontSize: 12, color: 'var(--text-primary)', fontWeight: 600 }}>{updateStatusText(state)}</div>
+          {state.phase === 'downloading' && <progress value={state.percent} max={100} style={{ width: '100%' }} />}
         </div>
       </div>
 
-      {/* Versions */}
       <div style={{
-        background: 'var(--bg-elevated)', border: '1px solid var(--border-mid)', borderRadius: 8,
-        padding: '12px 16px', display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 16px', fontSize: 12
+        background: 'var(--bg-elevated)', border: '1px solid var(--border-mid)',
+        borderRadius: 8, padding: '12px 16px', display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 16px', fontSize: 12
       }}>
         <span style={{ color: 'var(--text-muted)' }}>{tr('Installed version')}</span>
-        <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>v{__APP_VERSION__}</span>
-        <span style={{ color: 'var(--text-muted)' }}>{tr('Available update')}</span>
-        <span style={{ color: info.version ? 'var(--accent-light)' : 'var(--text-secondary)', fontWeight: 600 }}>
-          {info.version
-            ? `v${info.version}${phase === 'ready' ? ' (heruntergeladen)' : ''}`
-            : phase === 'checking' ? tr('checking…') : tr('none found')}
-        </span>
+        <strong>v{__APP_VERSION__}</strong>
+        {release && <>
+          <span style={{ color: 'var(--text-muted)' }}>{tr('Available update')}</span>
+          <strong style={{ color: 'var(--accent-light)' }}>v{release.version}</strong>
+        </>}
       </div>
 
-      {/* Actions */}
-      <div style={{ display: 'flex', gap: 10 }}>
-        {(phase === 'idle' || phase === 'error') && (
-          <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={checkNow}>
-            {tr('Check now')}
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+        {canCheck && (
+          <button className="btn btn-ghost" disabled={checking} onClick={() => void updater.check()}>{tr('Check now')}</button>
+        )}
+        {canDownload && release.inApp && (
+          <button className="btn btn-primary" onClick={() => void updater.download()}>{tr('Download update')}</button>
+        )}
+        {canDownload && (
+          <button className={release.inApp ? 'btn btn-ghost' : 'btn btn-primary'} onClick={() => void updater.openDownload()}>
+            {tr('Download installer')}
           </button>
         )}
-        {phase === 'available' && (
-          <button className="btn btn-primary" style={{ fontSize: 11 }} onClick={download}>
-            {tr('Download')}
-          </button>
+        {state.phase === 'ready' && (
+          <button className="btn btn-primary" onClick={() => void installDesktopUpdate()}>{tr('Restart and install')}</button>
         )}
-        {phase === 'ready' && (
-          <button className="btn btn-primary" style={{ fontSize: 11 }} onClick={install}>
-            {tr('Restart and install')}
-          </button>
-        )}
-      </div>
-
-      <div style={{ fontSize: 10, color: 'var(--text-disabled)' }}>
-        {tr('Updates come from github.com/pierrecinema/ai-music-studio')}
       </div>
     </div>
   )

@@ -40,7 +40,12 @@ const real = {
   server: { getUrl: async () => 'http://127.0.0.1:8765', isReady: async () => false, logTail: async () => '' },
   feedback: { logError: async () => undefined, crashTail: async () => '', crashStatus: async () => null, crashDismiss: async () => undefined, openIssue: async () => true },
   project: { autosaveRead: async () => null, autosaveWrite: async () => undefined, autosaveClear: async () => undefined },
-  updater: { onChecking: () => undefined, onAvailable: () => undefined, onNotAvailable: () => undefined, onProgress: () => undefined, onDownloaded: () => undefined, onError: () => undefined },
+  updater: {
+    state: async () => ({ phase: 'unsupported' }),
+    check: async () => undefined, download: async () => undefined,
+    openDownload: async () => undefined, install: async () => undefined,
+    onState: () => () => undefined
+  },
   models: { onProgress: () => () => undefined },
   plugins: { onFreeProgress: () => () => undefined, freeInstalled: async () => ({ dexed: true, surge: true }) },
   huggingface: { onProgress: () => () => undefined }

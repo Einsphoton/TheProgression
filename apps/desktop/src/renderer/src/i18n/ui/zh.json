@@ -2479,5 +2479,17 @@
 "Saved. No external engine answered.": "已保存。目前没有外部引擎响应。",
 "Start yue2.cpp with the YuE2 weights, then enter its service URL.": "加载 YuE2 权重并启动 yue2.cpp 后，填写服务地址。",
 "Set a service URL in Settings → AI Engines.": "在「设置 → AI 引擎」中填写服务地址。",
-"Check the service and its URL in Settings → AI Engines.": "请检查服务是否运行，以及「设置 → AI 引擎」中的地址。"
+"Check the service and its URL in Settings → AI Engines.": "请检查服务是否运行，以及「设置 → AI 引擎」中的地址。",
+ "Automatically checks the official The Progression releases on GitHub.": "自动检查 The Progression 在 GitHub 上发布的正式版本。",
+ "Waiting to check for updates…": "等待检查更新…",
+ "Update checks are available in the installed Windows x64 and macOS Apple silicon apps.": "已安装的 Windows x64 和 macOS Apple silicon 应用支持检查更新。",
+ "Restarting to install the update…": "正在重启以安装更新…",
+ "Could not check for updates. Please try again.": "暂时无法检查更新，请重试。",
+ "The installer for this device has not been published yet.": "适用于此设备的安装包还在发布中，请稍后重试。",
+ "Could not open the installer download.": "无法打开安装包下载。",
+ "Could not download the update. You can download the installer from GitHub.": "无法下载更新，可以从 GitHub 下载安装包。",
+ "Could not start the update installer. You can download it from GitHub.": "无法启动更新安装程序，可以从 GitHub 下载安装包。",
+ "Dismiss update notice": "关闭更新提示",
+ "Download update": "下载更新",
+ "Download installer": "下载安装包"
 }
