@@ -26,8 +26,10 @@ Windows 可在应用内下载，保存工程后点击「重启并安装」。mac
 在「创作音乐 → 模型」中切换引擎。生成结果会进入素材库，可再导入 Studio 工程。
 
 - **ACE-Step 1.5** 在「设置 → AI 引擎」安装核心后端和 ACE-Step 1.5。首次使用会下载模型。
-- **ACE Music V1 Flash** 按[引擎项目](https://github.com/ACE-Music/ACE-Music-V1-Flash)的说明安装并执行 `acemusic service start`，或者用 `acemusic serve --port 23765` 启动。在「设置 → AI 引擎 → 外部音乐引擎」填写服务地址并检查连接。默认地址是 `http://127.0.0.1:23765`。Windows 也可以连接另一台运行 Flash 的机器。
+- **ACE Music V1 Flash** 安装并启动 [ACE Music](https://acemusic.ai) 应用，然后在模型列表选择 ACE Music v1 Flash。上游说明需要 NVIDIA 显卡。
 - **YuE2** 直接连接加载了 YuE2 权重的 yue2.cpp 服务。默认地址为 `http://127.0.0.1:8087`，具体命令见 [YuE2 连接说明](docs/progression-engines.md)。
+
+当前基座已合入 AI Music Studio 1.0.122。
 
 ## 开发与打包
 

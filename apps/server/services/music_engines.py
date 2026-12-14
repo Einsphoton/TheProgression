@@ -47,6 +47,14 @@ ENGINES: list[EngineInfo] = [
                "Best MusicGen quality. Needs a strong GPU.",
                "Weights CC-BY-NC 4.0 (non-commercial only)", False, 600, 16, 16,
                "not practical on a CPU", True, "facebook/musicgen-large"),
+    EngineInfo("ace-music-flash", "ACE Music v1 Flash (NVIDIA cards only, through the ACE Music app)", "built-in",
+               "Songs with vocals in 30 languages, up to 10 minutes, very fast on a modern graphics card. It runs in the "
+               "separate ACE Music program (free, https://acemusic.ai): install and start it once, then pick this model "
+               "here. AI Music Studio only sends it your style, lyrics and length. Written from the ACE Music API "
+               "documentation and not yet tested with the real program: feedback welcome.",
+               "ACE Music v1 Flash Community License (free to use; credit \"ACE Music\" with a link to acemusic.ai)",
+               True, 600, 8, 8, "needs an NVIDIA graphics card with 8 GB or more", True, "ACE-Music/ACE-Music-V1-Flash",
+               "Install the ACE Music app from https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/latest and start it."),
     EngineInfo("stable-audio-open", "Stable Audio Open (1.1B)", "planned",
                "Sound effects, loops and short music up to 47 s. Needs a free Hugging Face account to accept the licence.",
                "Stability AI Community licence", False, 47, 12, 8, "very slow on a CPU", True,
@@ -146,6 +154,20 @@ def rate(e: EngineInfo, m: Machine) -> dict:
                                     "processor, which is slow.")
         elif status != "unavailable":
             status, why = "slow", "Not installed yet: Settings → AI Engines → ACE-Step fast (Vulkan / CUDA)."
+    if e.id == "ace-music-flash":
+        from services import acemusic_ext
+        st = acemusic_ext.status()
+        if st["running"]:
+            status, why = "ready", f"The ACE Music service is running (version {st['version'] or '?'})."
+        elif not m.cuda:
+            status = "unavailable"
+            why = ("Works only with an NVIDIA graphics card (through the ACE Music app). "
+                   + (f"This PC has {m.best_gpu.name}." if m.best_gpu else "No dedicated graphics card found."))
+        else:
+            status, why = "slow", "It needs the ACE Music app, which is not running here: install and start it, then pick this model."
+        d = asdict(e)
+        d.update(status=status, reason=why, usable=status != "unavailable", accel="", installed=st["running"] or status != "unavailable")
+        return d
     gpu_note = ""
     if e.id == "musicgen-small" and dml_python() is not None and status != "unavailable":
         status, why = "ready", "Runs on your graphics card through DirectML: about 2.5 minutes per 15 s clip (measured on an AMD Radeon R9 290)."

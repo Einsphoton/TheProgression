@@ -15,8 +15,10 @@ export interface AlbumSettings {
   tone: boolean                   // also even out lows and highs (gently)
   title: string                   // the album's name (file name and tag)
   artist: string
+  exportRoot?: string             // the folder the albums are exported into (one subfolder per album, named after it)
+  autoEven?: boolean              // even the album out by itself before every export
 }
-const defaultAlbum = (): AlbumSettings => ({ songs: [], gapSec: 2, keep: 0.3, tone: true, title: '', artist: '' })
+const defaultAlbum = (): AlbumSettings => ({ songs: [], gapSec: 2, keep: 0.3, tone: true, title: '', artist: '', exportRoot: '', autoEven: false })
 
 interface MasteringState {
   files: MasterFile[]             // open files (tabs)
@@ -32,6 +34,7 @@ interface MasteringState {
   setMarkers: (path: string, m: Array<{ t: number; name: string }>) => void
   open: (f: MasterFile) => void
   close: (path: string) => void
+  closeAll: () => void
   select: (path: string) => void
   setChain: (c: Chain) => void
   savePreset: (name: string) => void
@@ -67,6 +70,7 @@ export const useMasteringStore = create<MasteringState>()(
         const files = s.files.filter((f) => f.path !== path)
         return { files, current: s.current === path ? (files.at(-1)?.path ?? null) : s.current }
       }),
+      closeAll: () => set({ files: [], current: null }),
       select: (path) => set((s) => ({ current: path, chain: s.chains[path] ?? s.chain })),
       setChain: (chain) => set((s) => ({ chain, chains: s.current ? { ...s.chains, [s.current]: chain } : s.chains })),
       savePreset: (name) => set((s) => ({ presets: { ...s.presets, [name]: get().chain } })),

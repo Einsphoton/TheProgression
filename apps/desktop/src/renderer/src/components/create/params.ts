@@ -136,6 +136,9 @@ export const DEFAULT_PARAMS: MusicParams = {
 // always shown under the style field
 export const FIXED_GENRES = ['techno', 'rock', 'pop', 'edm', 'soul', 'jazz', 'metal', 'country', 'latin']
 
+// genres shown first in every mode (owner, 1.0.122)
+export const FIRST_GENRES = ['house', 'tech house', 'trance', 'ambient', 'downbeat']
+
 export const GENRES = [
   'grunge', 'trance', 'afro-cuban jazz', 'cape verdean', 'garage', 'acoustic rock', 'deep house',
   'lofi hip hop', 'synthwave', 'orchestral cinematic', 'drum and bass', 'bossa nova',
@@ -171,6 +174,8 @@ export function settingsOf(p: MusicParams): Record<string, unknown> {
   return rest
 }
 
+export const currentEngineId = (id: string): string => id === 'ace-music-v1-flash' ? 'ace-music-flash' : id
+
 // The Create music settings of a Library song, for "Open in Create": only known settings are taken over (a setting of
 // a newer version or a damaged entry is ignored), the song's own seed is set, and it makes one take again.
 export function paramsFromSettings(settings: Record<string, unknown>, song: { prompt?: string; lyrics?: string; seed?: number | null }): MusicParams {
@@ -180,6 +185,7 @@ export function paramsFromSettings(settings: Record<string, unknown>, song: { pr
     if (v !== undefined && v !== null && typeof v === typeof (DEFAULT_PARAMS as unknown as Record<string, unknown>)[k]) out[k] = v
   }
   const p = out as unknown as MusicParams
+  p.engine = currentEngineId(p.engine)
   p.selectedLoras = typeof settings.selectedLoras === 'object' && settings.selectedLoras ? settings.selectedLoras as Record<string, number> : {}
   p.loraLayers = { ...DEFAULT_PARAMS.loraLayers, ...(typeof settings.loraLayers === 'object' && settings.loraLayers ? settings.loraLayers as Record<LayerKey, number> : {}) }
   if (song.prompt) p.prompt = song.prompt
@@ -190,7 +196,7 @@ export function paramsFromSettings(settings: Record<string, unknown>, song: { pr
 }
 
 // Request body for POST /music/generate (snake_case, matches the Python model)
-export const isExternalMusicEngine = (id: string): boolean => id === 'ace-music-v1-flash' || id === 'yue2'
+export const isExternalMusicEngine = (id: string): boolean => id === 'yue2'
 
 export function toRequest(p: MusicParams): Record<string, unknown> {
   const external = isExternalMusicEngine(p.engine)

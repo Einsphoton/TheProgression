@@ -1311,9 +1311,63 @@ def _run_progression_job(job_id: str, req: GenerateMusicRequest) -> None:
                stage_text="Done", step=None, step_total=None)
 
 
+def _run_acemusic_job(job_id: str, req: GenerateMusicRequest) -> None:
+    """ACE Music v1 Flash: the song is made by the ACE Music program the user runs on this computer
+    (services/acemusic_ext.py); here only the request, the finishing and the library entry."""
+    from services import acemusic_ext
+    job = _jobs[job_id]
+    warnings: list[str] = []
+    duration = max(10, min(req.duration or 60, 600))
+    if req.duration is None:
+        warnings.append("Length 'Auto' uses 60 s with this engine.")
+    if req.source_track:
+        warnings.append("ACE Music cannot remix a source song through this connection; the song is made from the style text.")
+    if req.loras:
+        warnings.append("ACE Music v1 Flash does not use LoRA styles; they were left out.")
+    total = req.songs * req.variations * req.queue
+    base_seed = req.seed if req.seed is not None else random.randint(0, 2**31 - 1)
+    out_dir = Path(tempfile.gettempdir()) / "ams_music"
+    out_dir.mkdir(exist_ok=True)
+    results: list[dict] = []
+    job["progress"] = {"done": 0, "total": total}
+    with _gen_lock:
+        job["status"] = "running"
+        job["started"] = time.time()
+        job["device"] = "ACE Music app"
+        label = lambda i: f"Song {i + 1} of {total}: " if total > 1 else ""  # noqa: E731
+        try:
+            for i in range(total):
+                seed = random.randint(0, 2**31 - 1) if req.randomize_seed else base_seed + i
+                wav = str(out_dir / f"song_{job_id}_{i + 1}.wav")
+                caption = _compose_prompt(req)
+                song = {"caption": caption, "lyrics": _ace_lyrics(req) if not req.instrumental else "",
+                        "instrumental": req.instrumental, "seconds": min(600, duration + (0 if req.preview else ACE15_TAIL)),
+                        "bpm": req.bpm, "key": req.key, "time_signature": req.time_signature, "seed": seed}
+                secs = acemusic_ext.generate(
+                    song, wav, on_stage=lambda st, tx, i=i: _stage(job, st, f"{label(i)}{tx}"),
+                    cancelled=lambda: bool(job.get("cancel")))
+                _stage(job, "finish", f"{label(i)}saving and converting")
+                if not req.fade_out:
+                    _fade_end(wav, ACE15_FADE)
+                final = _finalize(wav, req, warnings if i == 0 else [])
+                results.append({"seed": seed, "duration": round(secs, 1), **_keep(final, req, seed, secs, "ace-music-flash")})
+                job["progress"] = {"done": i + 1, "total": total}
+                job["results"] = list(results)
+        except Cancelled:
+            raise
+        except Exception as e:
+            job.update(status="error", error=_short(e), warnings=warnings, results=results)
+            return
+    job.update(status="done", engine="ace-music-flash", audio_file=results[0]["audio_file"], results=results,
+               duration=results[0]["duration"], warnings=warnings, finished=time.time(),
+               stage="done", stage_text="Done", step=None, step_total=None)
+
+
 def _run_engine_job(job_id: str, req: GenerateMusicRequest) -> None:
     if req.engine in progression_engines.ENGINE_NAMES:
         return _run_progression_job(job_id, req)
+    if req.engine == "ace-music-flash":
+        return _run_acemusic_job(job_id, req)
     if req.engine in ("ace-step-1.5", "ace-step-cpp", "ace-step-cpp-xl"):
         return _run_ace15_job(job_id, req)
     if req.engine == "diffrhythm":
@@ -1541,8 +1595,8 @@ async def engines():
     if ready_ace:
         rec = ready_ace["id"]
     engines = sorted(local + external, key=lambda e: (
-        ("ace-step-1.5", "ace-music-v1-flash", "yue2").index(e["id"])
-        if e["id"] in ("ace-step-1.5", "ace-music-v1-flash", "yue2") else 3
+        ("ace-step-1.5", "ace-music-flash", "yue2").index(e["id"])
+        if e["id"] in ("ace-step-1.5", "ace-music-flash", "yue2") else 3
     ))
     for entry in engines:
         entry["recommended"] = entry["id"] == rec

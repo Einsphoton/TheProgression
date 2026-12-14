@@ -3,6 +3,56 @@
 What changed in each version of AI Music Studio. The release workflow puts the section of the released version
 on its GitHub release page, so every version needs a `## <version>` section here before it is released.
 
+## 1.0.122
+
+### New
+
+- **Create:** the genre buttons under the style field start with **house, tech house, trance, ambient** and **downbeat** in every mode (Simple, Studio and Loops), not only in Loops.
+
+## 1.0.121
+
+### Fixed
+
+- **ACE Music v1 Flash** is now greyed out in the Model list on PCs without an NVIDIA graphics card (like DiffRhythm), with the reason in the tooltip. On NVIDIA PCs it stays selectable.
+
+## 1.0.120
+
+### New
+
+- **Create → Loops:** the genre buttons under the style field now start with **house, tech house, trance, ambient** and **downbeat** in the Loops mode (the other modes are unchanged).
+- **ACE Music v1 Flash:** the model list, the Create hint and the error message now say clearly that it works only with an **NVIDIA** graphics card and the ACE Music app.
+
+## 1.0.119
+
+### New
+
+- **Create → Loops:** the style field now shows a loop example ("drum loop, tight kick and hi-hats, 120 bpm, no vocals"), and the wiki describes how to make loops from a prompt. Idea by Bernd (#370).
+
+## 1.0.118
+
+### New
+
+- **ACE Music v1 Flash (#365, idea by topcheese).** A new entry in the **Model** list of Create: songs with vocals in many languages, very fast on a modern graphics card. It runs in the free **ACE Music** app (https://acemusic.ai) on your PC, so install and start that app first; AI Music Studio then sends it your style, lyrics and length and puts the song in the Library. The model list shows whether the app is running. Needs an NVIDIA graphics card with 8 GB or more (not AMD or Intel). The credit "ACE Music" with its link is shown in Create and in **Settings → About**. Written from the ACE Music API documentation and not yet tested with the real program: feedback welcome.
+
+## 1.0.117
+
+### New
+
+- **Album mastering: export folder.** The album export now remembers its **Export folder** (asked once, change it with **Change…**) and writes every album into a subfolder named after the album title, so you no longer pick a folder each time. Idea by topcheese (#366).
+- **Album mastering: Even out automatically before export.** A new tick in the album options evens the album out (loudness and tone, like **Even out the album**) before every export, so you do not have to press it each time. The tick is remembered.
+
+## 1.0.116
+
+### New
+
+- **Mastering → One song: Close all.** A **Close all** button next to **Open…** closes every open song at once (the files stay where they are). It shows when two or more songs are open. Idea by the owner while testing 1.0.115.
+
+## 1.0.115
+
+### Fixed
+
+- **VST2 plugins no longer crash the plugin host:** every VST2 plugin took the host down while it was loading ("The plugin host was stopped"), and the sound could stutter. The cause was in how the host talked to VST2 plugins about their speaker layout (a too-small buffer corrupted the host's memory). VST3 plugins were not affected. Found with the logs of #332, thank you!
+
 ## 1.0.114
 
 ### Fixed

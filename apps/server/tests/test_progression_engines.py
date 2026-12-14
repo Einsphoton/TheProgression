@@ -14,6 +14,10 @@ class Cancelled(Exception):
 
 
 class EngineConnectionsTest(unittest.TestCase):
+    def test_catalog_only_exposes_yue2_external_adapter(self):
+        with patch.object(engines, "readiness", return_value=(True, "ready")):
+            self.assertEqual([entry["id"] for entry in engines.catalog()], [engines.YUE2])
+
     def test_settings_reject_invalid_url_without_overwriting_saved_settings(self):
         with tempfile.TemporaryDirectory() as root, patch.dict("os.environ", {"AMS_HOME": root}):
             urls = {engines.FLASH: "http://127.0.0.1:23765", engines.YUE2: "http://localhost:8092/bridge"}

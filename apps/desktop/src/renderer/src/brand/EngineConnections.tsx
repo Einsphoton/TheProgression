@@ -40,11 +40,6 @@ export function EngineConnections(): React.ReactElement {
     <form className="progression-engine-settings" onSubmit={(event) => { event.preventDefault(); void save() }}>
       <strong>{tr('External music engines')}</strong>
       <label>
-        ACE Music V1 Flash
-        <input aria-label="ACE Music V1 Flash" type="url" placeholder="http://127.0.0.1:23765" value={values?.flash ?? ''}
-          disabled={!values || busy} onChange={(event) => setValues((current) => current && { ...current, flash: event.target.value })} />
-      </label>
-      <label>
         YuE2
         <input aria-label="YuE2" type="url" placeholder="http://127.0.0.1:8087" value={values?.yue2 ?? ''}
           disabled={!values || busy} onChange={(event) => setValues((current) => current && { ...current, yue2: event.target.value })} />

@@ -24,7 +24,7 @@ import { buildMultiBank } from '../src/renderer/src/audio/soundbank'
 import { cleanPlugins } from '../src/renderer/src/lib/pluginList'
 import { lowSpaceMessage, torchSpaceNeededGb } from '../src/main/diskSpace'
 import { fitIssueUrl, issueTitle, recentCrashEntries, redactPaths, tailLines } from '../src/renderer/src/lib/issueReport'
-import { adjustChain, albumFileName, planLoudness, planTone, toneOf } from '../src/renderer/src/audio/master/album'
+import { adjustChain, albumFileName, albumFolderName, planLoudness, planTone, toneOf } from '../src/renderer/src/audio/master/album'
 import { defaultChain, slotDefaults, GEQ_FREQS } from '../src/renderer/src/audio/master/chain'
 import { biquadDb } from '../src/renderer/src/audio/master/biquadMag'
 import { eqCurveDb, fitGeq, geqCurveDb } from '../src/renderer/src/audio/master/eqMath'
@@ -650,6 +650,7 @@ check('plugins: null and nameless entries are left out', cleanPlugins([null, { i
   const hiSine = new Float32Array(n).map((_, i) => Math.sin(2 * Math.PI * 9000 * i / sr))
   const a1 = toneOf([lowSine, lowSine], sr), a2 = toneOf([hiSine, hiSine], sr)
   check('album: tone measures lows and highs', a1.low > a2.low + 10 && a2.high > a1.high + 10, JSON.stringify([a1, a2]))
+  check('album: folder name', albumFolderName('My: Album?') === 'My Album' && albumFolderName('  ') === 'Album' && albumFolderName('Blues Rock 2.') === 'Blues Rock 2' && albumFolderName('A/B') === 'AB')
   check('album: file names', albumFileName(0, 'Intro') === '01 - Intro' && albumFileName(11, 'X') === '12 - X')
 }
 
@@ -754,6 +755,7 @@ check('plugins: null and nameless entries are left out', cleanPlugins([null, { i
   const back = paramsFromSettings(settingsOf(made), { prompt: 'p', lyrics: 'l', seed: 42 })
   check('open in Create: every setting comes back', back.steps === 60 && back.language === 'German' && back.key === 'E minor' && back.selectedLoras.rapper === 0.8)
   check('open in Create: the song\'s own prompt, lyrics and seed are set, one take', back.prompt === 'p' && back.lyrics === 'l' && back.seed === '42' && !back.randomizeSeed && back.songs === 1 && back.variations === 1 && back.queue === 1)
+  check('old Flash song settings use the upstream engine', paramsFromSettings({ engine: 'ace-music-v1-flash' }, {}).engine === 'ace-music-flash')
   const odd = paramsFromSettings({ steps: 'many', unknownSetting: 1, loraLayers: null, selectedLoras: null }, { seed: null })
   check('open in Create: wrong types and unknown settings are ignored', odd.steps === DEFAULT_PARAMS.steps && !('unknownSetting' in odd) && odd.randomizeSeed === DEFAULT_PARAMS.randomizeSeed && Object.keys(odd.selectedLoras).length === 0)
   const lines = settingLines({ engine: 'ace-step-1.5', steps: 40, language: 'German', voice: 'female', selectedLoras: { rapper: 1 }, sourceTrack: 'C:\\\\music\\\\pop.wav' })

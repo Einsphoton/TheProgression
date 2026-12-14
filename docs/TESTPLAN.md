@@ -1796,3 +1796,53 @@ Mit Mikrofon oder Audio-Interface und MIDI-Keyboard.
 2. Create mit Fade-in/Fade-out: der Song hat die Fades.
 3. Library → Export als MP3: funktioniert.
 
+## 179. Version 1.0.115: VST2-Plugins
+
+1. Einstellungen → Plugins: einen Ordner mit einem VST2-Plugin (z. B. Unlimited von Sonic Anomaly, 64-bit .dll) hinzufügen, „Search for plugins“: das Plugin steht in der Liste (Format VST2).
+2. Studio: Audiospur, + Effect… → das VST2-Plugin: es wird geladen, das Fenster geht auf, die App meldet NICHT „Der Plugin-Host wurde beendet“.
+3. Song abspielen: der Klang ist sauber, nicht verzerrt oder stotternd; mit dem Plugin an/aus (⏻) gegenhören.
+4. Plugin-Fenster schließen und mit „Open“ wieder öffnen, mehrmals.
+5. Mit einem zweiten VST2-Plugin und mit einem 32-bit-VST2-Plugin wiederholen (falls vorhanden); VST3 läuft wie vorher.
+
+## 180. Version 1.0.116: Alle Songs im Mastering schließen
+
+1. Mastering → „Ein Song“: zwei oder mehr Songs öffnen: neben „Öffnen…“ erscheint „Alle schließen“ (bei nur einem Song nicht).
+2. Darauf klicken: alle Tabs sind weg, die Seite ist leer, die Dateien bleiben auf der Platte; „Zuletzt…“ listet sie weiter.
+3. Einen Song wieder öffnen: alles wie vorher (seine Kette ist noch da).
+
+## 181. Version 1.0.117: Album-Export merkt sich den Ordner
+
+1. Mastering → Album: Songs hinzufügen, Albumtitel eintragen (z. B. „Mein Album“). Unten bei den Optionen steht „Exportordner: wird beim ersten Export gefragt“.
+2. „Album exportieren…“: der Ordner wird einmal gefragt; die Songs liegen danach in `<gewählter Ordner>\Mein Album\` als „01 - Titel“. Der Ordner steht jetzt neben „Ändern…“.
+3. Den Titel ändern und noch einmal exportieren: kein Ordnerdialog, neuer Unterordner mit dem neuen Titel. Titel leer: Unterordner „Album“. Sonderzeichen im Titel (: ? / usw.) werden weggelassen.
+4. „Ändern…“ wählt einen anderen Basisordner; die App neu starten: er ist noch da.
+5. Haken „Vor dem Export automatisch angleichen“: der Export gleicht das Album erst an (Fortschritt „Evening out the album“) und schreibt dann die Dateien; der Haken bleibt nach einem Neustart gesetzt. Ohne Haken: Verhalten wie vorher.
+
+
+## 182. Version 1.0.118: ACE Music v1 Flash
+
+1. Create: in der Modell-Liste steht „ACE Music v1 Flash“. Ohne laufende ACE-Music-App steht dahinter „slow here“, der Tooltip erklärt die Installation. Die App stürzt nicht ab.
+2. Modell wählen: unter der Liste steht „Erzeugt von der ACE-Music-App auf diesem PC: ACE Music“ (Link öffnet acemusic.ai im Browser). Die Zeile „Steps“ ist bei diesem Modell weg.
+3. Einstellungen → Über: Zeile „Optionales Song-Modell: ACE Music …“ mit Link.
+4. Andere Modelle und Loops: Song erzeugen wie bisher (Regressionstest).
+5. Nur mit NVIDIA-Karte und installierter ACE-Music-App (topcheese, #365): Song mit Text und ohne Text erzeugen; Status „runs well“, Song landet in der Bibliothek, Modellname „ACE Music v1 Flash“.
+
+## 183. Version 1.0.119: Loops-Beispiel
+
+1. Create → „⟳ Loops“ wählen: das leere Stilfeld zeigt „z. B. Drum-Loop, straffe Kick und Hi-Hats, 120 bpm, kein Gesang“.
+2. Zu „Simple“ oder „Studio“ wechseln: der Platzhalter ist wieder der Song-Beispieltext (Deep House).
+3. Optional: den Beispieltext als Loop (2 Takte) erzeugen: er wiederholt sich ohne Lücke.
+
+## 184. Version 1.0.120: Loop-Genres
+
+1. Create → „⟳ Loops“: unter dem Stilfeld stehen als erste Knöpfe house, tech house, trance, ambient, downbeat (danach techno, rock … ). Ein Klick hängt das Genre an den Stil an.
+2. „Simple“ / „Studio“: die Genre-Knöpfe sind wie vorher (techno, rock, pop …).
+
+## 185. Version 1.0.121: ACE Music ausgegraut ohne NVIDIA
+
+1. Create → Modell-Liste: „ACE Music v1 Flash“ ist grau und nicht wählbar (wie DiffRhythm); der Tooltip erklärt: nur mit NVIDIA-Karte.
+2. Die anderen Modelle sind wie vorher wählbar. Auf einem PC mit NVIDIA-Karte (topcheese, #365) ist das Modell wählbar.
+
+## 186. Version 1.0.122: Genre-Knöpfe in allen Modi
+
+1. Create → „Simple“, „Studio“ und „⟳ Loops“: unter dem Stilfeld stehen als erste Knöpfe house, tech house, trance, ambient, downbeat, danach techno, rock, pop … Ein Klick hängt das Genre an den Stil an.

@@ -15,7 +15,7 @@ import httpx
 
 FLASH = "ace-music-v1-flash"
 YUE2 = "yue2"
-ENGINE_NAMES = {FLASH: "ACE Music V1 Flash", YUE2: "YuE2"}
+ENGINE_NAMES = {YUE2: "YuE2"}
 MAX_SECONDS = {FLASH: 240, YUE2: 240}
 DEFAULT_URLS = {FLASH: "http://127.0.0.1:23765", YUE2: "http://127.0.0.1:8087"}
 MAX_AUDIO_BYTES = 256 * 1024 * 1024
@@ -49,7 +49,7 @@ def connections() -> dict[str, str]:
 def store_connections(values: dict[str, str]) -> None:
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    validated = {engine: normalize_url(values[engine]) for engine in ENGINE_NAMES}
+    validated = {engine: normalize_url(values[engine]) for engine in DEFAULT_URLS}
     with NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", delete=False) as temp:
         pending = Path(temp.name)
         try:

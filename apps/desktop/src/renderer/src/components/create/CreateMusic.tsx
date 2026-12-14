@@ -17,7 +17,7 @@ import { seedAnalysis } from '../../beatmatch/store'
 import { useMusicJob } from '../../stores/musicJob.store'
 import { tr, trf } from '../../i18n/tr'
 import {
-  DEFAULT_PARAMS, FIXED_GENRES, GENRES, KEYS, LANGUAGES, LAYERS, TIME_SIGNATURES, paramsFromSettings, toRequest,
+  DEFAULT_PARAMS, FIXED_GENRES, GENRES, FIRST_GENRES, currentEngineId, KEYS, LANGUAGES, LAYERS, TIME_SIGNATURES, paramsFromSettings, toRequest,
   type MusicParams
 } from './params'
 import { isExternalMusicEngine } from './params'
@@ -39,7 +39,7 @@ const full: React.CSSProperties = { width: '100%' }
 // the star next to the model list: the model that Create starts with every time (idea of Skorpionus, #264)
 const FAV_ENGINE_KEY = 'ams-default-engine'
 function readFavEngine(): string {
-  try { return localStorage.getItem(FAV_ENGINE_KEY) || '' } catch { return '' }
+  try { return currentEngineId(localStorage.getItem(FAV_ENGINE_KEY) || '') } catch { return '' }
 }
 
 function IconBtn({ title, onClick, children, disabled }: {
@@ -482,7 +482,8 @@ export function CreateMusic(): React.ReactElement {
       const j = Math.floor((s / 233280) * (i + 1));
       [a[i], a[j]] = [a[j], a[i]]
     }
-    return [...FIXED_GENRES, ...a.slice(0, 3)]
+    const rest = a.filter((g) => !FIRST_GENRES.includes(g))
+    return [...FIRST_GENRES, ...FIXED_GENRES.filter((g) => !FIRST_GENRES.includes(g)), ...rest.slice(0, 3)]
   }, [chipSeed])
 
   // every song lands on bar 1 (so that several songs start together) and is beat matched like any new audio
@@ -713,7 +714,7 @@ export function CreateMusic(): React.ReactElement {
             </div>
             <textarea ref={promptRef} value={p.prompt} onChange={(e) => set('prompt', e.target.value)} rows={2}
               title={tr("A description of the music: genre, mood, instruments, tempo.")}
-              placeholder={tr("e.g. deep house, warm bass, dreamy pads, 122 bpm")}
+              placeholder={loopMode ? tr("e.g. drum loop, tight kick and hi-hats, 120 bpm, no vocals") : tr("e.g. deep house, warm bass, dreamy pads, 122 bpm")}
               style={{ ...full, ...lcdText, resize: 'vertical', minHeight: 46 }} />
             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
               {chips.map((g) => (
@@ -797,6 +798,11 @@ export function CreateMusic(): React.ReactElement {
                 </div>
               </RackRow>
             )}
+            {p.engine === 'ace-music-flash' && (
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', padding: '2px 8px 6px', lineHeight: 1.5 }}>
+                {tr('Made by the ACE Music app on this PC:')} <a href="https://acemusic.ai" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>ACE Music</a>. {tr('Works only with an NVIDIA graphics card. Install and start the app first.')}
+              </div>
+            )}
             {gpuModels.includes(p.engine) && (
               <RackRow k={tr("Compute")} help={hp("Compute")}>
                 <select value={p.compute} onChange={(e) => set('compute', e.target.value as MusicParams['compute'])} style={full}>
@@ -848,7 +854,7 @@ export function CreateMusic(): React.ReactElement {
               </>
             )}
             {/* the Turbo engine always renders with 8 steps: the slider would do nothing there; the fast engine can try more */}
-            {!external && <RackRow k={tr("Steps")} help={hp("Steps")} title={p.engine === 'ace-step-1.5' ? tr("The Turbo model always renders with 8 steps.") : fast ? tr("The Turbo models are made for 8 steps. More steps take longer (8 steps is about 30 seconds of the song on a fast card) and can sound cleaner or not.") : tr("More steps are slower and usually cleaner. Turbo models need only about 8.")}>
+            {!external && p.engine !== 'ace-music-flash' && <RackRow k={tr("Steps")} help={hp("Steps")} title={p.engine === 'ace-step-1.5' ? tr("The Turbo model always renders with 8 steps.") : fast ? tr("The Turbo models are made for 8 steps. More steps take longer (8 steps is about 30 seconds of the song on a fast card) and can sound cleaner or not.") : tr("More steps are slower and usually cleaner. Turbo models need only about 8.")}>
               <input type="range" min={fast ? 8 : 4} max={fast ? 50 : 100} step={1} value={p.engine === 'ace-step-1.5' ? 8 : fast ? p.fastSteps : p.steps} disabled={p.engine === 'ace-step-1.5'}
                 onChange={(e) => set(fast ? 'fastSteps' : 'steps', Number(e.target.value))} style={{ flex: 1, accentColor: 'var(--accent)', opacity: p.engine === 'ace-step-1.5' ? 0.45 : 1 }} />
               <span style={{ ...lcdBox, width: 44, textAlign: 'center' }}>{p.engine === 'ace-step-1.5' ? 8 : fast ? p.fastSteps : p.steps}</span>

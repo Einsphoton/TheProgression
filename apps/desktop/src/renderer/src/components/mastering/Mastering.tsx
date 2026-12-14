@@ -33,7 +33,7 @@ const later = (): Promise<void> => new Promise((r) => setTimeout(r, 30))   // le
 const clock = (t: number): string => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`
 
 export function Mastering(): React.ReactElement {
-  const { files, current, recent, chain, open, close, select, setChain } = useMasteringStore()
+  const { files, current, recent, chain, open, close, closeAll, select, setChain } = useMasteringStore()
   // one song, or the whole album (AlbumView): remembered
   const [mode, setModeState] = useState<'song' | 'album'>(() => { try { return localStorage.getItem('ams-master-mode') === 'album' ? 'album' : 'song' } catch { return 'song' } })
   const setMode = (m: 'song' | 'album'): void => { setModeState(m); try { localStorage.setItem('ams-master-mode', m) } catch { /* storage unavailable */ } }
@@ -305,6 +305,7 @@ export function Mastering(): React.ReactElement {
           </span>
         ))}
         <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={openFiles}>{tr('Open…')}</button>
+        {files.length > 1 && <button className="btn btn-ghost" style={{ fontSize: 11 }} title={tr('Close all open songs (the files stay where they are)')} onClick={closeAll}>{tr('Close all')}</button>}
         <button className="btn btn-ghost" style={{ fontSize: 11 }} title={tr('An unmastered example song: try the presets and compare Before / After')} onClick={() => {
           api.mastering.example().then((r) => open({ path: r.file, name: tr(r.name) })).catch((e: Error) => setError(e.message))
         }}>♪ {tr('Example song')}</button>

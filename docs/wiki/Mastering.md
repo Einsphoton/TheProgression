@@ -18,7 +18,7 @@ plugin needed); what you hear while playing is exactly what is written to the fi
 - **Drag** audio files (WAV, MP3, FLAC, OGG, M4A, AIFF) from the Explorer onto the page, or press **Open…**.
 - **Library:** the **Mastering** button on a song. **Create music:** **Mastering** under a result.
   **Studio:** **File → Send song to Mastering** (renders the mix and opens it here).
-- Open songs are tabs at the top (× closes one); **Recent…** lists the last 12.
+- Open songs are tabs at the top (× closes one, **Close all** closes all of them at once); **Recent…** lists the last 12.
 
 **Big files:** a WAV from 64 MB up is read in pieces with a progress bar. A WAV that is too big for the memory (from about 2 hours 10 minutes at 48 kHz, for example a 3 hour DJ set) stays on the disk, like in Audacity or WaveLab: opening reads it once (waveform and loudness of the whole song), playing streams it through the chain, zooming in loads a finer waveform, and **Export…** masters it 5 minutes at a time and writes the formats from the file (files above 4 GB too; the formats are written by ffmpeg, so a very long song needs it, it is installed on first use). For such a song the *after* values and the assistant look at 8 pieces of one minute spread over the song, and cutting / editing is not available. Other formats (MP3, FLAC…) are decoded in one step and show a moving bar; they must fit into the memory.
 
@@ -138,7 +138,7 @@ Switch the page from *One song* to **💿 Album** to master an album or EP as a 
 2. Choose the loudness target (Streaming −14 LUFS …). **Measure** shows every song's loudness before (grey) and after its chain (green: on target), with the target as a line.
 3. **Even out the album**: every song gets the same loudness (its own chain's *Louder* is set, in two rounds because of the limiter). *Quiet songs may stay a little quieter* keeps part of the difference, like a ballad on a real album (never louder than the target + 1 LU). *Even out lows and highs too* moves each song's EQ low and high shelf half way to the album's average (at most 3 dB).
 4. **Pause** (chosen at any transition, 0 to 8 s, the same for the whole album) and **▶ Hear the transition**: the last 8 seconds of a song, the pause and the first 8 seconds of the next. The **album player** shows the album as one timeline: click anywhere to play from there, ⏮ ⏭ jump between songs, the yellow ⇄ marks play a transition; a click on a song's number plays from that song.
-5. **Export the album…**: choose a folder; every song is written as "01 - Title" in the formats of the song export, with album, artist and track number in the tags. *Also the whole album as one file* adds one file of all songs with their pauses.
+5. **Export the album…**: the first time you choose a base folder (remembered; **Change…** next to *Export folder* picks another one); every album goes into a subfolder named after the album title, and every song is written as "01 - Title" in the formats of the song export, with album, artist and track number in the tags. *Also the whole album as one file* adds one file of all songs with their pauses. The tick **Even out automatically before export** evens the album out by itself before every export (remembered).
 
 </details>
 

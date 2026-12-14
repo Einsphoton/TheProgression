@@ -59,8 +59,23 @@ if(AMS_FST_DIR)
   file(GLOB_RECURSE _fsth ${AMS_FST_DIR}/fst.h)
   list(GET _fsth 0 _fst1)
   get_filename_component(_fstinc ${_fst1} DIRECTORY)
+  # FST declares three arrays with no size (events[], speakers[], keyName[]); the real VST2 SDK has events[2],
+  # speakers[8] and keyName[64]. JUCE sizes its buffers with sizeof(), so with FST as it is the speaker arrangement
+  # buffer is 8 x 112 bytes too small and the host corrupts the heap right after effSetSpeakerArrangement (issue #332:
+  # crash of every VST2 plugin). A patched copy of the FST folder is used.
+  set(_fstcopy ${CMAKE_CURRENT_BINARY_DIR}/fstpatched)
+  file(COPY ${_fstinc}/ DESTINATION ${_fstcopy})
+  file(READ ${_fstcopy}/fst.h _fsttext)
+  string(REGEX REPLACE "t_fstEvent[ ]*\\*[ ]*events\\[\\]" "t_fstEvent*events[2]" _fsttext "${_fsttext}")
+  string(REGEX REPLACE "t_fstSpeakerProperties[ ]+speakers\\[\\]" "t_fstSpeakerProperties speakers[8]" _fsttext "${_fsttext}")
+  string(REGEX REPLACE "char[ ]+keyName\\[\\]" "char keyName[64]" _fsttext "${_fsttext}")
+  file(WRITE ${_fstcopy}/fst.h "${_fsttext}")
+  set(_fstinc ${_fstcopy})
   target_include_directories(AMSPluginHost PRIVATE ${_shim} ${_fstinc})
   set(AMS_VST2 1)
+  # diagnostic: prints how the FST structures compare with the real VST2 ABI (test/Vst2Abi.cpp)
+  add_executable(AMSVst2Abi EXCLUDE_FROM_ALL test/Vst2Abi.cpp)
+  target_include_directories(AMSVst2Abi PRIVATE ${_shim} ${_fstinc})
 endif()
 
 set(AMS_ASIO 0)
@@ -131,4 +146,10 @@ if(AMS_BUILD_TEST_PLUGIN)
   target_sources(AMSTestArp PRIVATE test/TestArp.cpp)
   target_compile_definitions(AMSTestArp PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
   target_link_libraries(AMSTestArp PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+endif()
+
+# Windows only: a test VST2 effect (VST 2.4 binary interface, no SDK) for test/e2e-vst2.mjs: the host's VST2 hosting
+if(WIN32 AND AMS_VST2)
+  add_library(AMSTestVst2 MODULE EXCLUDE_FROM_ALL test/TestVst2.cpp)
+  set_target_properties(AMSTestVst2 PROPERTIES OUTPUT_NAME "AMS Test VST2" PREFIX "")
 endif()
