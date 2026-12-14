@@ -1,4 +1,5 @@
 import { ChildProcess, spawn, execFile } from 'child_process'
+import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs'
 import { createServer } from 'net'
 import { dirname, join } from 'path'
@@ -53,6 +54,7 @@ async function endStaleBackend(): Promise<void> {
 }
 
 export class ServerManager {
+  readonly customAiToken = randomBytes(32).toString('hex')
   private process: ChildProcess | null = null
   private port = DEFAULT_PORT
   private ready = false
@@ -86,7 +88,7 @@ export class ServerManager {
     this.process = spawn(python, ['-u', join(serverDir(), 'main.py')], {
       cwd: serverDir(),
       // downloads (ACE-Step, Whisper, Demucs ...) go to the models folder chosen in Settings → Models
-      env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', AMS_PORT: String(this.port), AMS_PARENT_PID: String(process.pid), ...backendModelEnv(), ...(hasDml() ? { AMS_DML_PYTHON: dmlPython() } : {}), ...(hasDr() ? { AMS_DR_PYTHON: drPython(), AMS_DR_REPO: drRepo() } : {}), ...(ace15 ? { AMS_ACE15_PYTHON: ace15.python, AMS_ACE15_REPO: ace15.repo, AMS_ACE15_CKPT: checkpoints, ACESTEP_CHECKPOINTS_DIR: checkpoints } : {}), ...(hasSep() ? { AMS_SEP_PYTHON: sepPython(), AMS_SEP_MODELS: sepModels() } : {}), ...(hasDdsp() ? { AMS_DDSP_PYTHON: ddspPython() } : {}), ...(hasSinger() ? { AMS_SINGER_PYTHON: singerPython(), AMS_SINGER_MODELS: singerModels() } : {}), ...(hasVoiceChange() ? { AMS_SEEDVC_DIR: seedvcDir() } : {}), ...(hasAceCpp() ? { AMS_ACECPP_DIR: acecppDir(), AMS_ACECPP_MODELS: acecppModels() } : {}) },
+      env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', AMS_PORT: String(this.port), AMS_PARENT_PID: String(process.pid), AMS_CUSTOM_AI_TOKEN: this.customAiToken, ...backendModelEnv(), ...(hasDml() ? { AMS_DML_PYTHON: dmlPython() } : {}), ...(hasDr() ? { AMS_DR_PYTHON: drPython(), AMS_DR_REPO: drRepo() } : {}), ...(ace15 ? { AMS_ACE15_PYTHON: ace15.python, AMS_ACE15_REPO: ace15.repo, AMS_ACE15_CKPT: checkpoints, ACESTEP_CHECKPOINTS_DIR: checkpoints } : {}), ...(hasSep() ? { AMS_SEP_PYTHON: sepPython(), AMS_SEP_MODELS: sepModels() } : {}), ...(hasDdsp() ? { AMS_DDSP_PYTHON: ddspPython() } : {}), ...(hasSinger() ? { AMS_SINGER_PYTHON: singerPython(), AMS_SINGER_MODELS: singerModels() } : {}), ...(hasVoiceChange() ? { AMS_SEEDVC_DIR: seedvcDir() } : {}), ...(hasAceCpp() ? { AMS_ACECPP_DIR: acecppDir(), AMS_ACECPP_MODELS: acecppModels() } : {}) },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
       // its own process group: the model workers are children of the backend, and only the group can be

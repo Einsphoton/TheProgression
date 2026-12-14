@@ -216,7 +216,7 @@ async function askAI(system: string, user: string): Promise<string> {
   const st = useAIStore.getState()
   const { provider, model } = st
   const apiKey = apiKeyFor(st)
-  if (!apiKey) throw new Error(tr('Add an API key in Settings → AI first.'))
+  if (!apiKey && provider !== 'custom') throw new Error(tr('Add an API key in Settings → AI first.'))
   const r = await api.ai.chat({
     provider, apiKey, model, systemContext: system, baseUrl: st.localUrl, tools: false,
     messages: [{ role: 'user', content: user }],

@@ -25,6 +25,7 @@ interface AIState {
   geminiModel: string
   ollamaModel: string
   localModel: string
+  customModel: string
   localUrl: string               // an OpenAI-compatible server on this PC (LM Studio, KoboldCpp, llama.cpp)
   messages: AIMessage[]
   isThinking: boolean
@@ -36,23 +37,24 @@ interface AIState {
   setGeminiApiKey: (key: string) => void
   setLocalUrl: (url: string) => void
   setModel: (m: string) => void
+  setCustomModel: (m: string) => void
   addMessage: (msg: Omit<AIMessage, 'timestamp'>) => void
   clearMessages: () => void
   setThinking: (v: boolean) => void
 }
 
-const MODEL_FIELD: Record<AIProvider, 'claudeModel' | 'openaiModel' | 'grokModel' | 'geminiModel' | 'ollamaModel' | 'localModel'> = {
-  claude: 'claudeModel', openai: 'openaiModel', grok: 'grokModel', gemini: 'geminiModel', ollama: 'ollamaModel', local: 'localModel'
-}
+const MODEL_FIELD = {
+  claude: 'claudeModel', openai: 'openaiModel', grok: 'grokModel', gemini: 'geminiModel', ollama: 'ollamaModel', local: 'localModel', custom: 'customModel'
+} as const satisfies Record<AIProvider, keyof AIState>
 
 /** The key for the chosen provider. Ollama runs on this PC and needs none. */
 export function apiKeyFor(s: Pick<AIState, 'provider' | 'claudeApiKey' | 'openaiApiKey' | 'grokApiKey' | 'geminiApiKey'>): string {
   return s.provider === 'claude' ? s.claudeApiKey : s.provider === 'openai' ? s.openaiApiKey : s.provider === 'grok' ? s.grokApiKey
-    : s.provider === 'gemini' ? s.geminiApiKey : 'local'
+    : s.provider === 'gemini' ? s.geminiApiKey : s.provider === 'custom' ? '' : 'local'
 }
 
 export const PROVIDER_LABEL: Record<AIProvider, string> = {
-  claude: 'Claude', openai: 'GPT', grok: 'Grok', gemini: 'Gemini', ollama: 'Ollama (local)', local: 'Local server'
+  claude: 'Claude', openai: 'GPT', grok: 'Grok', gemini: 'Gemini', ollama: 'Ollama (local)', local: 'Local server', custom: 'Custom provider'
 }
 
 export const useAIStore = create<AIState>()(
@@ -70,6 +72,7 @@ export const useAIStore = create<AIState>()(
       geminiModel: DEFAULT_GEMINI_MODEL,
       ollamaModel: DEFAULT_OLLAMA_MODEL,
       localModel: DEFAULT_LOCAL_MODEL,
+      customModel: '',
       localUrl: DEFAULT_LOCAL_URL,
       messages: [],
       isThinking: false,
@@ -82,6 +85,7 @@ export const useAIStore = create<AIState>()(
       setGeminiApiKey: (geminiApiKey) => set({ geminiApiKey }),
       setLocalUrl: (localUrl) => set({ localUrl }),
       setModel: (model) => set((s) => ({ model, [MODEL_FIELD[s.provider]]: model })),
+      setCustomModel: (customModel) => set((s) => s.provider === 'custom' ? { model: customModel, customModel } : { customModel }),
       addMessage: (msg) =>
         set((s) => ({
           messages: [...s.messages, { ...msg, timestamp: Date.now() }]
@@ -117,7 +121,8 @@ export const useAIStore = create<AIState>()(
         geminiApiKey: s.geminiApiKey,           // these were not saved before 0.20.1: lost on restart
         geminiModel: s.geminiModel,
         localUrl: s.localUrl,
-        localModel: s.localModel
+        localModel: s.localModel,
+        customModel: s.customModel
       })
     }
   )

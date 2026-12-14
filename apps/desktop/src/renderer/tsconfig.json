@@ -1,5 +1,5 @@
 {
-  "include": ["src/**/*", "../shared/update-state.ts"],
+  "include": ["src/**/*", "../shared/**/*.ts"],
   "compilerOptions": {
     "composite": true,
     "rootDir": "..",

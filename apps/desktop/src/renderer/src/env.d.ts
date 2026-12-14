@@ -1,4 +1,5 @@
 import type { DesktopUpdater } from '../../shared/update-state'
+import type { CustomAiBridge } from '../../shared/custom-ai'
 
 export {}
 
@@ -65,6 +66,7 @@ declare global {
 
   interface Window {
     api: {
+      customAi: CustomAiBridge
       server: { getUrl: () => Promise<string>; isReady: () => Promise<boolean>; showLog: () => Promise<void>; logTail: () => Promise<string> }
       loras: {
         list: () => Promise<{ dir: string; loras: LoraInfo[] }>

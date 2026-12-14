@@ -52,7 +52,7 @@ export function AIChat({ compact = false }: AIChatProps): React.ReactElement {
       // a song the AI started: its progress shows here and in the status bar, like one from Create music
       if (r.jobs.length) { setChatJob(r.jobs[r.jobs.length - 1]); useMusicJob.getState().track(r.jobs[r.jobs.length - 1]) }
     } catch (err: any) {
-      addMessage({ role: 'assistant', content: `Error: ${err.message ?? 'Unknown error'}` })
+      addMessage({ role: 'assistant', content: `Error: ${tr(err.message ?? 'Unknown error')}` })
     } finally {
       setThinking(false)
     }
@@ -88,7 +88,7 @@ export function AIChat({ compact = false }: AIChatProps): React.ReactElement {
           border: `1px solid ${provider === 'claude' ? '#7c3aed44' : '#10a37f44'}`,
           fontWeight: 600
         }}>
-          {PROVIDER_LABEL[provider]}
+          {tr(PROVIDER_LABEL[provider])}
         </div>
       </div>
 

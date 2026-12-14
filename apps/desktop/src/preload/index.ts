@@ -1,8 +1,16 @@
 import type { DesktopUpdater, UpdateState } from '../shared/update-state'
+import type { ChatInput, CustomAiBridge } from '../shared/custom-ai'
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 
 const api = {
+  customAi: {
+    settings: () => ipcRenderer.invoke('custom-ai:settings'),
+    save: (baseUrl: string, apiKey: string) => ipcRenderer.invoke('custom-ai:save', baseUrl, apiKey),
+    remove: () => ipcRenderer.invoke('custom-ai:remove'),
+    models: () => ipcRenderer.invoke('custom-ai:models'),
+    chat: (input: ChatInput) => ipcRenderer.invoke('custom-ai:chat', input)
+  } satisfies CustomAiBridge,
   server: {
     getUrl: () => ipcRenderer.invoke('server:url'),
     isReady: () => ipcRenderer.invoke('server:ready'),

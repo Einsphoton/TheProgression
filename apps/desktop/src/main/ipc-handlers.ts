@@ -1,6 +1,7 @@
 import { app, ipcMain, dialog, shell, BrowserWindow } from 'electron'
 import type { IpcMainInvokeEvent, OpenDialogOptions, OpenDialogReturnValue } from 'electron'
 import { ServerManager, backendLogPath } from './server-manager'
+import { registerCustomAi } from './custom-ai'
 import { getStatus, installGroups, cancelInstall } from './engines'
 import { listLoras, importLora, removeLora, deleteLora, LORA_DIR, type LoraEntry } from './loras'
 import { clearCache, deleteModel, diskSpace, getOverview, moveModels } from './models'
@@ -20,6 +21,7 @@ const DONATE_URL = 'https://paypal.me/djpedroflores'
 const COFFEE_URL = 'https://buymeacoffee.com/pierrecityu'      // Buy Me a Coffee page of the project owner
 
 export function registerIpcHandlers(serverManager: ServerManager): void {
+  registerCustomAi(serverManager)
   ipcMain.handle('server:url', () => serverManager.serverUrl)
   ipcMain.handle('server:ready', () => serverManager.isReady())
   // the end of the backend log without the polling noise, for "Copy diagnostics"

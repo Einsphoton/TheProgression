@@ -9,6 +9,7 @@ import { useUIStore, type Theme } from '../../stores/ui.store'
 import { useAIStore } from '../../stores/ai.store'
 import type { AIProvider } from '../../types'
 import { EnginesTab } from './EnginesTab'
+import { CustomProviderSettings } from './CustomProviderSettings'
 import { ShortcutsTab } from './ShortcutsTab'
 import { MidiTab } from './MidiTab'
 import { McpTab } from './McpTab'
@@ -258,7 +259,7 @@ export function Settings(): React.ReactElement {
             <div>
               <label style={labelStyle}>{t('settings.aiProvider')}</label>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {(['claude', 'openai', 'gemini', 'grok', 'ollama', 'local'] as AIProvider[]).map(p => (
+                {(['claude', 'openai', 'gemini', 'grok', 'ollama', 'local', 'custom'] as AIProvider[]).map(p => (
                   <button
                     key={p}
                     onClick={() => setProvider(p)}
@@ -273,11 +274,13 @@ export function Settings(): React.ReactElement {
                       fontWeight: provider === p ? 600 : 400
                     }}
                   >
-                    {p === 'claude' ? tr('Claude (Anthropic)') : p === 'openai' ? tr('ChatGPT (OpenAI)') : p === 'grok' ? tr('Grok (xAI)') : p === 'gemini' ? tr('Gemini (Google)') : p === 'ollama' ? tr('Ollama (free, on this PC)') : tr('Local server (LM Studio, KoboldCpp, llama.cpp)')}
+                    {p === 'claude' ? tr('Claude (Anthropic)') : p === 'openai' ? tr('ChatGPT (OpenAI)') : p === 'grok' ? tr('Grok (xAI)') : p === 'gemini' ? tr('Gemini (Google)') : p === 'ollama' ? tr('Ollama (free, on this PC)') : p === 'local' ? tr('Local server (LM Studio, KoboldCpp, llama.cpp)') : tr('Custom provider')}
                   </button>
                 ))}
               </div>
             </div>
+
+            {provider === 'custom' && <CustomProviderSettings labelStyle={labelStyle} inputStyle={inputStyle} />}
 
             {provider === 'claude' && (
               <>

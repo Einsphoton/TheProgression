@@ -1,3 +1,6 @@
+import type { ChatInput, ChatReply, CustomAiResult } from '../../../shared/custom-ai'
+import type { AIProvider } from '../types'
+
 const DEFAULT_BASE = 'http://127.0.0.1:38765'
 
 // The main process picks a free port, so ask it every time (cheap IPC call).
@@ -7,6 +10,28 @@ export async function baseUrl(): Promise<string> {
   } catch {
     return DEFAULT_BASE
   }
+}
+
+export async function customAiValue<T>(promise: Promise<CustomAiResult<T> | undefined>): Promise<T> {
+  const result = await promise
+  if (!result) throw new Error('Custom providers are available in the desktop app.')
+  if (!result.ok) throw new Error(result.error)
+  return result.value
+}
+
+type AiChatInput = ChatInput & {
+  provider: AIProvider
+  apiKey: string
+  baseUrl?: string
+}
+
+function aiChat(input: AiChatInput): Promise<ChatReply> {
+  if (input.provider === 'custom') {
+    const { model, messages, systemContext, musicEngine, tools } = input
+    return customAiValue(window.api.customAi.chat({ model, messages, systemContext, musicEngine, tools }))
+  }
+  return post<ChatReply | string>('/ai/chat', input)
+    .then((r) => (typeof r === 'string' ? { reply: r, jobs: [] } : r))
 }
 
 export type EngineState = 'checking' | 'ready' | 'missing' | 'broken'
@@ -221,17 +246,7 @@ export const api = {
   },
 
   ai: {
-    chat: (body: {
-      provider: 'claude' | 'openai' | 'grok' | 'gemini' | 'ollama' | 'local'
-      apiKey: string
-      model: string
-      messages: Array<{ role: 'user' | 'assistant'; content: string }>
-      systemContext: string
-      baseUrl?: string               // provider 'local': the address of the server on this PC
-      musicEngine?: string           // the music model of Create music: used when the AI makes a song
-      tools?: boolean                // let the AI use the app (make songs, ...); default on
-    }) => post<{ reply: string; jobs: string[] } | string>('/ai/chat', body)
-      .then((r) => (typeof r === 'string' ? { reply: r, jobs: [] as string[] } : r)),
+    chat: aiChat,
 
     generateChords: (body: { key: string; mode: string; bars: number; style: string }) =>
       post<{ chords: string[]; notes: unknown[] }>('/ai/generate-chords', body),

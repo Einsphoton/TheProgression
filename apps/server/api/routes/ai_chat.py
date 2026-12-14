@@ -1,5 +1,8 @@
-"""AI chat route: Claude (Anthropic), ChatGPT (OpenAI), Grok (xAI) or a free local model through Ollama."""
-from fastapi import APIRouter, HTTPException
+"""AI chat for built-in and custom providers."""
+import hmac
+import os
+
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from typing import Literal
 
@@ -33,18 +36,25 @@ class Message(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    provider: Literal["claude", "openai", "grok", "gemini", "ollama", "local"]
+    provider: Literal["claude", "openai", "grok", "gemini", "ollama", "local", "custom"]
     apiKey: str
     model: str
     messages: list[Message]
     systemContext: str = ""
-    baseUrl: str = ""          # provider "local": an OpenAI-compatible server on this PC (LM Studio, KoboldCpp, llama.cpp)
+    baseUrl: str = ""          # the OpenAI-compatible API base for the local or custom provider
     musicEngine: str = ""      # the music model chosen in Create music: used when the AI makes a song
     tools: bool = True         # let the AI use the app (make songs, ...)
 
 
 @router.post("/chat")
-async def chat(req: ChatRequest):
+async def chat(req: ChatRequest, request: Request):
+    custom = req.provider == "custom"
+    if custom:
+        token = os.environ.get("AMS_CUSTOM_AI_TOKEN")
+        if not token or not hmac.compare_digest(request.headers.get("X-AMS-Custom-AI", "").encode(), token.encode()):
+            raise HTTPException(403, "Custom provider requests must come from the desktop app.")
+        if not req.baseUrl or not req.model.strip():
+            raise HTTPException(400, "Configure the custom provider and choose a model in Settings → AI.")
     if not req.apiKey and req.provider not in ("ollama", "local"):
         raise HTTPException(400, "API key required. Set it in Settings → AI.")
 
@@ -52,7 +62,7 @@ async def chat(req: ChatRequest):
     if req.systemContext:
         system += f"\n\nProject context: {req.systemContext}"
 
-    ctx = {"engine": req.musicEngine, "jobs": []}
+    ctx = {"engine": req.musicEngine, "jobs": [], "tool_count": 0}
     use_tools = req.tools
     try:
         if req.provider == "claude":
@@ -61,18 +71,21 @@ async def chat(req: ChatRequest):
             key, base = {
                 "gemini": (req.apiKey, GEMINI_URL), "grok": (req.apiKey, XAI_URL),
                 "local": ("local", (req.baseUrl or LOCAL_URL).rstrip("/")), "ollama": ("ollama", OLLAMA_URL),
+                "custom": (req.apiKey, req.baseUrl),
             }.get(req.provider, (req.apiKey, None))
             model = req.model or ("local-model" if req.provider == "local" else req.model)
             try:
-                text = await _openai_chat(key, model, req.messages, system, base_url=base, ctx=ctx if use_tools else None)
+                text = await _openai_chat(key, model, req.messages, system, base_url=base, ctx=ctx if use_tools else None,
+                                          custom=custom)
             except Exception as e:  # noqa: BLE001 - some local models cannot use tools: answer without them
-                if use_tools and req.provider in ("local", "ollama") and "tool" in str(e).lower():
-                    text = await _openai_chat(key, model, req.messages, system, base_url=base, ctx=None)
+                custom_tool_error = custom and getattr(e, "status_code", None) in (400, 422, 501)
+                if use_tools and ctx["tool_count"] == 0 and (req.provider in ("local", "ollama") or custom_tool_error) and "tool" in str(e).lower():
+                    text = await _openai_chat(key, model, req.messages, system, base_url=base, ctx=None, custom=custom)
                 else:
                     raise
         return {"reply": text, "jobs": ctx["jobs"]}
     except Exception as e:
-        msg = _provider_error(e)
+        msg = _custom_provider_error(e) if custom else _provider_error(e)
         if ctx["jobs"]:                      # a song was started before the error: the app still shows it
             return {"reply": f"The song has started (it shows below and lands in the Library). The AI could not finish its answer: {msg}",
                     "jobs": ctx["jobs"]}
@@ -84,6 +97,19 @@ async def chat(req: ChatRequest):
         elif req.provider == "ollama" and "not found" in msg.lower():
             msg = f"The model '{req.model}' is not on this PC yet. Open a command prompt and run: ollama pull {req.model}"
         raise HTTPException(500, msg)
+
+
+def _custom_provider_error(e: Exception) -> str:
+    code = getattr(e, "status_code", None)
+    if code in (401, 403):
+        return "The provider rejected this API key."
+    if code == 404:
+        return "The provider could not find the chat endpoint or selected model. Check Settings → AI."
+    if code == 429:
+        return "The custom provider is rate limited or out of quota."
+    if code:
+        return f"The custom provider returned HTTP {code}. Check the API address and selected model."
+    return "The custom provider did not return a chat reply. Check the API address and selected model."
 
 
 def _provider_error(e: Exception) -> str:
@@ -186,10 +212,20 @@ async def _claude_chat(api_key: str, model: str, messages: list[Message], system
 
 
 async def _openai_chat(api_key: str, model: str, messages: list[Message], system: str, base_url: str | None = None,
-                       ctx: dict | None = None) -> str:
-    import json
+                       ctx: dict | None = None, *, custom: bool = False) -> str:
     from openai import AsyncOpenAI
-    client = AsyncOpenAI(api_key=api_key, base_url=base_url) if base_url else AsyncOpenAI(api_key=api_key)
+    if custom:
+        import httpx
+        # A redirect must not forward credentials or conversation data to an address the user did not configure.
+        async with AsyncOpenAI(api_key=api_key, base_url=base_url, max_retries=0,
+                               http_client=httpx.AsyncClient(follow_redirects=False, timeout=120)) as client:
+            return await _openai_turns(client, model, messages, system, ctx)
+    async with AsyncOpenAI(api_key=api_key, base_url=base_url) as client:
+        return await _openai_turns(client, model, messages, system, ctx)
+
+
+async def _openai_turns(client, model: str, messages: list[Message], system: str, ctx: dict | None) -> str:
+    import json
     msgs: list[dict] = [{"role": "system", "content": system}]
     msgs.extend({"role": m.role, "content": m.content} for m in messages)
     tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["inputSchema"]}}
@@ -210,6 +246,7 @@ async def _openai_chat(api_key: str, model: str, messages: list[Message], system
         turn["role"] = "assistant"
         msgs.append(turn)
         for c in calls:
+            ctx["tool_count"] += 1
             try:
                 args = json.loads(c.function.arguments or "{}")
             except ValueError:
