@@ -26,18 +26,22 @@ export function Welcome(): React.ReactElement | null {
     // environment until it was done or put off
     let decided = ''
     try { decided = localStorage.getItem('ams-setup-done') ?? '' } catch { /* storage unavailable */ }
+    let active = true
     void (async () => {
-      const fresh = await window.api.engines?.setupPending?.().catch(() => false)
-      if (!fresh && decided) return
-      // after a new installation the status must come, so try a few times
-      let st: EngineStatus | null = null
-      for (let k = 0; k < (fresh ? 5 : 1) && !st; k++) {
-        if (k) await new Promise((r) => setTimeout(r, 1500))
-        st = (await window.api.engines?.status?.().catch(() => null)) ?? null
-      }
-      if (st && (fresh || !st.venvReady)) { setSetup(st); try { localStorage.setItem(SEEN, '1') } catch { /* storage */ } setOpen(false) }
+      const [fresh, st] = await Promise.all([
+        window.api.engines?.setupPending?.().catch(() => false),
+        window.api.engines?.status?.().catch(() => null)
+      ])
+      // The installer's first-run marker can also be present when reusing an existing engine folder.
+      if (!active || !st || st.installed.core !== false || (!fresh && decided)) return
+      setSetup(st)
+      try { localStorage.setItem(SEEN, '1') } catch { /* storage */ }
+      setOpen(false)
     })()
-    return () => window.removeEventListener(OPEN_SETUP_EVENT, open)
+    return () => {
+      active = false
+      window.removeEventListener(OPEN_SETUP_EVENT, open)
+    }
   }, [])
 
   useEffect(() => {

@@ -23,6 +23,7 @@ import { applyDeltas, lowShare, roleOf, suggest as mixSuggest, type TrackStat } 
 import { buildMultiBank } from '../src/renderer/src/audio/soundbank'
 import { cleanPlugins } from '../src/renderer/src/lib/pluginList'
 import { lowSpaceMessage, torchSpaceNeededGb } from '../src/main/diskSpace'
+import { ace15ModelStatus } from '../src/main/engine-models'
 import { fitIssueUrl, issueTitle, recentCrashEntries, redactPaths, tailLines } from '../src/renderer/src/lib/issueReport'
 import { adjustChain, albumFileName, albumFolderName, planLoudness, planTone, toneOf } from '../src/renderer/src/audio/master/album'
 import { defaultChain, slotDefaults, GEQ_FREQS } from '../src/renderer/src/audio/master/chain'
@@ -43,7 +44,7 @@ import { buildMultiBank, noteNumber } from '../src/renderer/src/audio/soundbank'
 import { bassist, bassRoot, chordName, detectChords, drummer, DRUM, DRUM_STYLES, fillChords, guitarist, guitarVoicing, parseChord, parseProgression, BASS_STYLES, GUITAR_STYLES } from '../src/renderer/src/lib/band'
 import { analyze, BiquadBank, CompressorCore, crossover, LimiterCore, MultibandCore, StereoCore, truePeakTaps } from '../src/renderer/src/audio/master/dsp'
 import { HELP_TEXTS } from '../src/renderer/src/components/create/createHelpTexts'
-import { readFileSync } from 'fs'
+import { mkdtempSync, readFileSync } from 'fs'
 import { dropFolders } from '../src/main/archive'
 import { glideSources } from '../src/renderer/src/audio/glide'
 import { isDrumSound, playMachineDrum, TIMBRES } from '../src/renderer/src/audio/synth'
@@ -74,6 +75,29 @@ function check(name: string, ok: boolean, detail = ''): void {
   else { failed++; console.log(`FAIL ${name} ${detail}`) }
 }
 const near = (a: number, b: number, eps = 1e-6): boolean => Math.abs(a - b) < eps
+
+// Downloads interrupted between shards must stay partial when the app next starts.
+{
+  const dir = mkdtempSync(join(tmpdir(), 'ams-models-'))
+  try {
+    check('an empty ACE-Step checkpoint directory has no weights', ace15ModelStatus(dir).status === 'missing')
+    const dit = join(dir, 'acestep-v15-turbo')
+    mkdirSync(dit)
+    writeFileSync(join(dit, 'model.safetensors.index.json'), JSON.stringify({
+      weight_map: { first: 'part1.safetensors', second: 'part2.safetensors' }
+    }))
+    writeFileSync(join(dit, 'part1.safetensors'), 'weights')
+    for (const part of ['vae', 'Qwen3-Embedding-0.6B', 'acestep-5Hz-lm-1.7B']) {
+      mkdirSync(join(dir, part))
+      writeFileSync(join(dir, part, 'model.safetensors'), 'weights')
+    }
+    check('an ACE-Step index with a missing shard stays partial', ace15ModelStatus(dir).status === 'partial')
+    writeFileSync(join(dit, 'part2.safetensors'), 'weights')
+    check('an existing ACE-Step checkpoint becomes complete after its final shard arrives', ace15ModelStatus(dir).status === 'complete')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
 
 // ── tempo map ──
 const p0 = { bpm: 120, timeSignature: [4, 4] as [number, number], tempoMap: [{ beat: 8, bpm: 60 }], signatures: [{ bar: 2, num: 3, den: 4 }] }

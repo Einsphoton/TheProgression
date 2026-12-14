@@ -1244,7 +1244,9 @@ def _run_progression_job(job_id: str, req: GenerateMusicRequest) -> None:
         warnings.append(f"Duration capped to {duration} s by this engine.")
     prompt = ", ".join(part for part in (_compose_prompt(req), ", ".join(req.tags)) if part)
     flash = req.engine == progression_engines.FLASH
-    url = progression_engines.connections()[req.engine]
+    url, reason = progression_engines.resolve_connection(req.engine, progression_engines.connections()[req.engine])
+    if url is None:
+        raise RuntimeError(reason)
     base_seed = req.seed if req.seed is not None else random.randrange(2**31)
     results = []
 

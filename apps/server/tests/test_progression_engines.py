@@ -18,6 +18,16 @@ class EngineConnectionsTest(unittest.TestCase):
         with patch.object(engines, "readiness", return_value=(True, "ready")):
             self.assertEqual([entry["id"] for entry in engines.catalog()], [engines.YUE2])
 
+    def test_yue2_discovers_studio_on_its_local_port_and_respects_a_custom_address(self):
+        with patch.object(engines, "readiness", side_effect=lambda engine, url: (url == engines.YUE2_STUDIO_URL, "status")) as probe:
+            url, _ = engines.resolve_connection(engines.YUE2, engines.DEFAULT_URLS[engines.YUE2])
+            self.assertEqual(url, engines.YUE2_STUDIO_URL)
+            probe.reset_mock()
+            custom = "http://localhost:8092"
+            url, _ = engines.resolve_connection(engines.YUE2, custom)
+            self.assertIsNone(url)
+            probe.assert_called_once_with(engines.YUE2, custom)
+
     def test_settings_reject_invalid_url_without_overwriting_saved_settings(self):
         with tempfile.TemporaryDirectory() as root, patch.dict("os.environ", {"AMS_HOME": root}):
             urls = {engines.FLASH: "http://127.0.0.1:23765", engines.YUE2: "http://localhost:8092/bridge"}

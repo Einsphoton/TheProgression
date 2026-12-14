@@ -56,6 +56,7 @@ declare global {
     cpu?: string
     venvReady: boolean
     installed: Record<string, boolean>
+    weights?: Record<string, Array<{ name: string; dir: string; status: 'missing' | 'partial' | 'complete' }>>
     gpu: 'nvidia' | 'amd' | 'none' | 'unknown'   // "unknown": no tool could be asked, not "no card"
     platform?: string                             // "win32" | "linux" | "darwin"
     pythonHint?: string                           // what to do about Python on this system
@@ -95,7 +96,7 @@ declare global {
       engines: {
         setupPending?: () => Promise<boolean>
         status: () => Promise<EngineStatus>
-        install: (groups: string[], torchVariant: string) => Promise<{ ok: boolean; error?: string }>
+        install: (groups: string[], torchVariant: string, missingOnly?: boolean) => Promise<{ ok: boolean; error?: string }>
         cancel: () => Promise<void>
         setDir: (dir: string | null) => Promise<{ ok: boolean; error?: string }>
         onLog: (cb: (line: string) => void) => () => void

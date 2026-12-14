@@ -431,23 +431,37 @@ export function CreateMusic(): React.ReactElement {
     }
   }, [])
 
+  const enginesLoaded = useRef(false)
+  const checkingEngines = useRef(false)
   const loadEngines = useCallback(() => {
+    if (checkingEngines.current || document.hidden) return
+    checkingEngines.current = true
     void api.music.engines().then((r) => {
       setEngines(r.engines)
       setGpuModels(r.gpu_path ? r.gpu_models : [])
       // first visit on a small PC: start with the model that gives a track in reasonable time
       // a favourite model that is gone or cannot be used here: start with the recommended one instead
+      if (enginesLoaded.current) return
+      enginesLoaded.current = true
       const fav = readFavEngine()
       if (fav && !r.engines.some((e) => e.id === fav && e.usable)) setP((cur) => (cur.engine === fav ? { ...cur, engine: r.recommended || 'ace-step' } : cur))
       else if (!fav && !localStorage.getItem('ams-engine-chosen') && r.recommended) setP((cur) => (cur.engine === 'ace-step' ? { ...cur, engine: r.recommended } : cur))
-    }).catch(() => { /* backend starting or unavailable */ })
+    }).catch(() => { /* backend starting or unavailable */ }).finally(() => { checkingEngines.current = false })
   }, [])
 
   useEffect(() => {
     refreshLoras().catch((e) => setError(String(e)))
     void loadStatus()
     window.addEventListener(ENGINE_CONNECTIONS_CHANGED, loadEngines)
-    return () => window.removeEventListener(ENGINE_CONNECTIONS_CHANGED, loadEngines)
+    window.addEventListener('focus', loadEngines)
+    document.addEventListener('visibilitychange', loadEngines)
+    const timer = window.setInterval(loadEngines, 15000)
+    return () => {
+      window.removeEventListener(ENGINE_CONNECTIONS_CHANGED, loadEngines)
+      window.removeEventListener('focus', loadEngines)
+      document.removeEventListener('visibilitychange', loadEngines)
+      window.clearInterval(timer)
+    }
   }, [refreshLoras, loadStatus, loadEngines])
 
   useEffect(() => {

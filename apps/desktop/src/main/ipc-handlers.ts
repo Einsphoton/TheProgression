@@ -71,18 +71,29 @@ export function registerIpcHandlers(serverManager: ServerManager): void {
     return pending
   })
   ipcMain.handle('engines:cancel', () => cancelInstall())
-  ipcMain.handle('engines:install', async (e, groups: string[], torchVariant: string) => {
+  ipcMain.handle('engines:install', async (e, groups: string[], torchVariant: string, missingOnly = false) => {
     const win = BrowserWindow.fromWebContents(e.sender)
-    const log = (line: string) => win?.webContents.send('engines:log', line)
+    const log = (line: string) => { if (win && !win.isDestroyed()) win.webContents.send('engines:log', line) }
+    if (missingOnly) {
+      const { installed } = await getStatus(serverManager.isReady())
+      if (groups.some((group) => installed[group] === undefined)) {
+        return { ok: false, error: 'Could not check installed components. Try again.' }
+      }
+      groups = groups.filter((group) => installed[group] === false)
+      if (!groups.length) return { ok: true }
+    }
     // the singer has its own environment: the AI backend keeps running while it installs, and restarts only
     // afterwards (to find it); everything else changes the backend's environment, so the backend stops first
     const own = groups.every((g) => g === 'singer' || g === 'voicechange')
-    if (!own) await serverManager.stop()
-    const result = await installGroups(groups, torchVariant, log)
-    log(result.ok ? 'Done. Restarting the AI backend…' : `Failed: ${result.error}`)
-    if (!own) await serverManager.start()
-    else if (result.ok) { await serverManager.stop(); await serverManager.start() }
-    return result
+    try {
+      if (!own) await serverManager.stop()
+      const result = await installGroups(groups, torchVariant, log, missingOnly)
+      log(result.ok ? 'Done. Restarting the AI backend…' : `Failed: ${result.error}`)
+      if (own && result.ok) { await serverManager.stop(); await serverManager.start() }
+      return result
+    } finally {
+      if (!own) await serverManager.start()
+    }
   })
 
   ipcMain.handle('dialog:open-image', async (e) => {

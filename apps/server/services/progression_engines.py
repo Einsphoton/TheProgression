@@ -18,6 +18,7 @@ YUE2 = "yue2"
 ENGINE_NAMES = {YUE2: "YuE2"}
 MAX_SECONDS = {FLASH: 240, YUE2: 240}
 DEFAULT_URLS = {FLASH: "http://127.0.0.1:23765", YUE2: "http://127.0.0.1:8087"}
+YUE2_STUDIO_URL = "http://127.0.0.1:18087"
 MAX_AUDIO_BYTES = 256 * 1024 * 1024
 
 
@@ -100,11 +101,24 @@ def readiness(engine: str, url: str) -> tuple[bool, str]:
     return False, "Check the service and its URL in Settings → AI Engines."
 
 
+def resolve_connection(engine: str, configured_url: str) -> tuple[str | None, str]:
+    """Use the configured service first, then try the YuE2 Studio port for the default local setup."""
+    ready, reason = readiness(engine, configured_url)
+    if ready:
+        return configured_url, reason
+    if engine == YUE2 and configured_url == DEFAULT_URLS[YUE2]:
+        studio_ready, _ = readiness(engine, YUE2_STUDIO_URL)
+        if studio_ready:
+            return YUE2_STUDIO_URL, f"Connected to YuE2 Studio at {YUE2_STUDIO_URL}."
+    return None, reason
+
+
 def catalog() -> list[dict]:
     urls = connections()
     entries = []
     for engine, name in ENGINE_NAMES.items():
-        ready, reason = readiness(engine, urls[engine])
+        url, reason = resolve_connection(engine, urls[engine])
+        ready = url is not None
         entries.append({
             "id": engine, "name": name, "kind": "external", "status": "ready" if ready else "unavailable",
             "description": ("Generate on a running ACE Music V1 Flash service." if engine == FLASH

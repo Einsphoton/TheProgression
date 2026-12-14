@@ -43,6 +43,12 @@ export function libraryDir(): string {
 export const MODEL_SUBDIRS = { acestep: 'ace-step', huggingface: 'huggingface', torch: 'torch' } as const
 export type ModelId = keyof typeof MODEL_SUBDIRS
 
+export function whisperCaches(base: string): { hub: string; fallback: string } {
+  const hub = process.env.HF_HUB_CACHE || process.env.HUGGINGFACE_HUB_CACHE || join(base, MODEL_SUBDIRS.huggingface, 'hub')
+  const fallback = join(process.env.HF_HOME || join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'huggingface'), 'hub')
+  return { hub, fallback }
+}
+
 /** Environment the Python backend gets so that all its downloads end up under modelsDir(). */
 export function backendModelEnv(): Record<string, string> {
   const base = modelsDir()
@@ -50,6 +56,7 @@ export function backendModelEnv(): Record<string, string> {
     AMS_HOME: dataHome,
     AMS_ACESTEP_DIR: join(base, MODEL_SUBDIRS.acestep),
     HF_HOME: join(base, MODEL_SUBDIRS.huggingface),
+    AMS_WHISPER_FALLBACK_CACHE: whisperCaches(base).fallback,
     TORCH_HOME: join(base, MODEL_SUBDIRS.torch),
     HF_HUB_DISABLE_SYMLINKS_WARNING: '1',
     AMS_LIBRARY_DIR: libraryDir()

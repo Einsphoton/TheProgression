@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { tr } from '../../i18n/tr'
 import { EngineConnections } from '../../brand/EngineConnections'
 
@@ -28,46 +28,87 @@ const GROUPS: Group[] = [
 
 export function EnginesTab(): React.ReactElement {
   const [status, setStatus] = useState<EngineStatus | null>(null)
-  const [picked, setPicked] = useState<Set<string>>(new Set(GROUPS.filter(g => g.recommended).map(g => g.id)))
+  const [selection, setSelection] = useState<Set<string> | null>(null)
+  const picked = selection ?? new Set(GROUPS.filter((group) => group.recommended && status?.installed[group.id] === false).map((group) => group.id))
   const [torch, setTorch] = useState('cpu')
   const [busy, setBusy] = useState(false)
   const [log, setLog] = useState<string[]>([])
   const [result, setResult] = useState<string | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
 
-  const refresh = useCallback(async () => {
-    const s = await window.api.engines.status()
-    setStatus(s)
-    // CPU is the safe default; DirectML stays a manual choice because it needs an older Python
-    setTorch(t => (t === 'cpu' && s.gpu === 'nvidia' ? 'cuda' : t))
-  }, [])
-
   useEffect(() => {
-    refresh()
-    return window.api.engines.onLog(l => setLog(prev => [...prev.slice(-400), l]))
-  }, [refresh])
+    if (busy) return
+    let active = true
+    let checking = false
+    const refresh = async (): Promise<void> => {
+      if (checking) return
+      checking = true
+      try {
+        const current = await window.api.engines.status()
+        if (!active) return
+        setStatus(current)
+        setTorch((variant) => variant === 'cpu' && current.gpu === 'nvidia' ? 'cuda' : variant)
+      } catch {
+        if (active) setStatus(null)
+      } finally {
+        checking = false
+      }
+    }
+    const update = (): void => { if (!document.hidden) void refresh() }
+    void refresh()
+    window.addEventListener('focus', update)
+    document.addEventListener('visibilitychange', update)
+    const timer = window.setInterval(update, 15000)
+    return () => {
+      active = false
+      window.removeEventListener('focus', update)
+      document.removeEventListener('visibilitychange', update)
+      window.clearInterval(timer)
+    }
+  }, [busy])
+
+  useEffect(() => window.api.engines.onLog((line) => setLog((previous) => [...previous.slice(-400), line])), [])
 
   useEffect(() => { logRef.current?.scrollTo(0, logRef.current.scrollHeight) }, [log])
 
   const toggle = (id: string) =>
-    setPicked(p => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })
+    setSelection((previous) => {
+      const next = new Set(previous ?? picked)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
 
   const chooseDir = async (dir: string | null) => {
     const next = dir ?? await window.api.dialog.pickFolder(tr('Engines folder'))
     if (dir === null && !next) return
     setBusy(true)
-    const r = await window.api.engines.setDir(dir === '' ? null : next)
-    setResult(r.ok ? null : (r.error ?? 'Could not change the folder.'))
-    setBusy(false)
-    refresh()
+    try {
+      const result = await window.api.engines.setDir(dir === '' ? null : next)
+      setResult(result.ok ? null : (result.error ?? 'Could not change the folder.'))
+      if (result.ok) setSelection(null)
+    } catch {
+      setResult('Could not change the folder.')
+    } finally {
+      setBusy(false)
+    }
   }
 
-  const install = async () => {
+  const install = async (): Promise<void> => {
+    if (!status) return
     setBusy(true); setResult(null); setLog([])
-    const r = await window.api.engines.install([...picked], torch)
-    setResult(r.ok ? 'Installation finished.' : (r.error ?? 'Installation failed.'))
-    setBusy(false)
-    refresh()
+    const groups = [...picked]
+    if (status.installed.core === false && !groups.includes('core')) groups.unshift('core')
+    const repair = groups.some((group) => status.installed[group] === true)
+    try {
+      const result = await window.api.engines.install(groups, torch, !repair)
+      setResult(result.ok ? 'Installation finished.' : (result.error ?? 'Installation failed.'))
+      if (result.ok) setSelection(null)
+    } catch {
+      setResult('Installation failed.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -114,15 +155,19 @@ export function EnginesTab(): React.ReactElement {
         {/* the DirectML add-on exists on Windows only: off Windows it would be a download that cannot work */}
         {GROUPS.filter(g => (g.id !== 'gpuamd' && g.id !== 'acecpp') || status?.platform === 'win32').map(g => {
           const done = status?.installed[g.id]
+          const weights = status?.weights?.[g.id] ?? []
           return (
             <label key={g.id} style={{ display: 'flex', gap: 10, padding: '10px 12px', borderBottom: '1px solid var(--border-subtle)', alignItems: 'flex-start' }}>
-              <input type="checkbox" checked={g.id === 'core' || picked.has(g.id)} disabled={g.id === 'core' || busy} onChange={() => toggle(g.id)} />
+              <input type="checkbox" checked={picked.has(g.id) || (g.id === 'core' && status?.installed.core === false)} disabled={g.id === 'core' || busy || !status} onChange={() => toggle(g.id)} />
               <span style={{ flex: 1 }}>
                 <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)' }}>{g.name}</span>
                 <span style={{ display: 'block', fontSize: 11, color: 'var(--text-secondary)' }}>{g.desc}</span>
+                {weights.map((model) => <span key={model.name} title={model.dir} style={{ display: 'block', fontSize: 10, color: model.status === 'complete' ? 'var(--green)' : 'var(--text-muted)' }}>
+                  {model.name}{' · '}{tr(model.status === 'complete' ? 'Downloaded' : model.status === 'partial' ? 'Partially downloaded' : 'Not downloaded yet')}
+                </span>)}
                 {g.note && <span style={{ display: 'block', fontSize: 10, color: 'var(--orange)' }}>{g.note}</span>}
               </span>
-              <span style={{ fontSize: 10, color: done ? 'var(--green)' : 'var(--text-muted)' }}>{done ? tr('installed') : tr('not installed')}</span>
+              <span style={{ fontSize: 10, color: done ? 'var(--green)' : 'var(--text-muted)' }}>{done === undefined ? tr('Unknown') : done ? tr('installed') : tr('not installed')}</span>
             </label>
           )
         })}
@@ -143,7 +188,7 @@ export function EnginesTab(): React.ReactElement {
       )}
 
       <div style={{ display: 'flex', gap: 8 }}>
-        <button className="btn btn-primary" disabled={busy || !status?.pythonFound} onClick={install}>
+        <button className="btn btn-primary" disabled={busy || !status?.pythonFound || (picked.size === 0 && status.installed.core !== false)} onClick={install}>
           {busy ? tr('Installing…') : tr('Install selected')}
         </button>
         {busy && <button className="btn btn-ghost" onClick={() => window.api.engines.cancel()}>{tr('Cancel')}</button>}

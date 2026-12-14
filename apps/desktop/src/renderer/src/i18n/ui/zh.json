@@ -2477,7 +2477,7 @@
 "Save and check": "保存并检查",
 "Start the core backend to configure engine connections.": "请启动核心后端，再配置引擎连接。",
 "Saved. No external engine answered.": "已保存。目前没有外部引擎响应。",
-"Start yue2.cpp with the YuE2 weights, then enter its service URL.": "加载 YuE2 权重并启动 yue2.cpp 后，填写服务地址。",
+"Start YuE2 Studio or yue2.cpp. If it uses a custom address, enter its service URL.": "请启动 YuE2 Studio 或 yue2.cpp。如果使用了自定义地址，请填写服务地址。",
 "Set a service URL in Settings → AI Engines.": "在「设置 → AI 引擎」中填写服务地址。",
 "Check the service and its URL in Settings → AI Engines.": "请检查服务是否运行，以及「设置 → AI 引擎」中的地址。",
  "Automatically checks the official The Progression releases on GitHub.": "自动检查 The Progression 在 GitHub 上发布的正式版本。",
@@ -2491,5 +2491,15 @@
  "Could not start the update installer. You can download it from GitHub.": "无法启动更新安装程序，可以从 GitHub 下载安装包。",
  "Dismiss update notice": "关闭更新提示",
  "Download update": "下载更新",
- "Download installer": "下载安装包"
+ "Download installer": "下载安装包",
+  "All components installed": "组件已全部安装",
+  "{installed} installed · {missing} to install": "已安装 {installed} 项 · 待安装 {missing} 项",
+  "Installation status unavailable": "暂时无法获取安装状态",
+  "Could not check installed components. Try again.": "无法检查已安装的组件，请重试。",
+  "Checking installed components…": "正在检查已安装的组件…",
+  "Install missing components": "安装缺失组件",
+  "The selected components are installed. Model weights are downloaded separately on first use when needed.": "所选组件已安装。缺失的模型权重会在首次使用时下载。",
+  "Partially downloaded": "已下载部分文件",
+  "Saved": "已保存",
+  "Unknown": "未知"
 }

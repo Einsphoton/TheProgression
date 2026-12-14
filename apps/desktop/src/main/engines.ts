@@ -2,10 +2,11 @@ import { spawn, execFile, ChildProcess } from 'child_process'
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from 'fs'
 import { tmpdir, totalmem, cpus } from 'os'
 import https from 'https'
-import { dirname, join } from 'path'
+import { dirname, join, resolve } from 'path'
+import { ace15ModelStatus, demucsModelStatus, whisperModelStatus, type WeightsStatus } from './engine-models'
 import { app } from 'electron'
 import { is } from '@electron-toolkit/utils'
-import { enginesDirSetting, enginesRoot, modelsDir } from './settings'
+import { enginesDirSetting, enginesRoot, modelsDir, MODEL_SUBDIRS, whisperCaches } from './settings'
 import { hasAceCpp, installAceCpp } from './acecpp'
 import { installsOnlyAceCpp } from './acecpp-files'
 import { lowSpaceMessage, torchSpaceNeededGb } from './diskSpace'
@@ -23,6 +24,7 @@ export interface EngineStatus {
   cpu: string
   venvReady: boolean
   installed: Record<string, boolean>
+  weights: Record<string, Array<WeightsStatus & { name: string }>>
   gpu: GpuVendor                    // "unknown": no tool could be asked — not the same as "none"
   platform: string                  // "win32" | "linux" | "darwin": the page hides what does not exist here
   pythonHint: string                // what to do about Python on this system (see platform.ts)
@@ -35,24 +37,20 @@ interface PythonCmd { cmd: string; args: string[]; version: string }
 
 const MIN_PYTHON: [number, number] = [3, 10]
 
-// pip package names (lower case, "_" written as "-") that show a group is installed.
-// ACE-Step is published as "ace_step", so both spellings are accepted.
-const GROUP_PROBE: Record<string, string[]> = {
-  core: ['fastapi'],
-  torch: ['torch'],
-  demucs: ['demucs'],
-  basicpitch: ['basic-pitch'],
-  matchering: ['matchering'],
-  whisper: ['faster-whisper'],
-  acestep: ['ace-step', 'acestep'],
-  muscriptor: ['muscriptor'],
-  musicgen: ['transformers', 'diffusers', 'sentencepiece'],   // all three must be there (see GROUP_PROBE_ALL); transformers alone comes with other packages
-  training: ['peft', 'pytorch-lightning'],
-  video: ['opencv-python-headless', 'opencv-python']
+// Distribution names in the environment that actually runs the backend.
+const GROUP_PROBE: Record<string, string[][]> = {
+  core: [['fastapi', 'uvicorn', 'httpx', 'pydantic', 'soundfile', 'mcp']],
+  torch: [['torch', 'torchaudio']],
+  demucs: [['demucs']],
+  basicpitch: [['basic-pitch', 'onnxruntime', 'librosa']],
+  matchering: [['matchering']],
+  whisper: [['faster-whisper']],
+  acestep: [['ace-step'], ['acestep']],
+  muscriptor: [['muscriptor']],
+  musicgen: [['transformers', 'diffusers', 'accelerate', 'sentencepiece', 'scipy']],
+  training: [['datasets', 'peft', 'pytorch-lightning', 'tensorboard', 'tensorboardx']],
+  video: [['opencv-python-headless', 'librosa'], ['opencv-python', 'librosa']]
 }
-
-/** groups that count as installed only when every listed package is present */
-const GROUP_PROBE_ALL = new Set(['musicgen'])
 
 export function serverDir(): string {
   return is.dev ? join(app.getAppPath(), '../server') : join(process.resourcesPath, 'server')
@@ -156,11 +154,26 @@ export function ace15Repo(): string {
 }
 
 export function ace15Checkpoints(): string {
-  return join(modelsDir(), 'ace-step-1.5', 'checkpoints')
+  const configured = process.env.ACESTEP_CHECKPOINTS_DIR?.trim() || process.env.AMS_ACE15_CKPT?.trim()
+  if (configured) return localPath(configured)
+  const managed = join(modelsDir(), 'ace-step-1.5', 'checkpoints')
+  const inRepo = join(ace15Runtime()?.repo ?? ace15Repo(), 'checkpoints')
+  if (ace15ModelStatus(managed).status === 'complete') return managed
+  return ace15ModelStatus(inRepo).status === 'complete' ? inRepo : managed
 }
 
-export function hasAce15(): boolean {
-  return existsSync(ace15Python()) && existsSync(join(ace15Repo(), 'acestep', 'inference.py'))
+const localPath = (value: string): string => resolve(value.replace(/^~(?=[/\\])/, app.getPath('home')))
+
+export function ace15Runtime(): { python: string; repo: string } | null {
+  const managed = { python: ace15Python(), repo: ace15Repo() }
+  const configured = {
+    python: localPath(process.env.AMS_ACE15_PYTHON?.trim() || managed.python),
+    repo: localPath(process.env.AMS_ACE15_REPO?.trim() || managed.repo)
+  }
+  for (const { python, repo } of [configured, managed]) {
+    if (existsSync(python) && existsSync(join(repo, 'acestep', 'inference.py'))) return { python, repo }
+  }
+  return null
 }
 
 // Fast vocal / instrumental separation (MDX-Net ONNX models through audio-separator). Its own environment: it needs
@@ -346,48 +359,81 @@ export function detectGpu(): Promise<GpuVendor> {
   return gpuOnce
 }
 
-let pkgCache: { at: number; names: Set<string> } | null = null
-async function installedPackages(): Promise<Set<string>> {
-  if (!hasVenv()) return new Set()
-  if (pkgCache && Date.now() - pkgCache.at < 5000) return pkgCache.names
-  // pip writes notices ("a new release of pip is available", "there was an error checking the latest
-  // version of pip" when offline) after the list: they made the whole list unreadable and every engine
-  // looked "not installed". So the version check is off and only the JSON array itself is read.
-  const r = await capture(venvPython(), ['-m', 'pip', 'list', '--format=json', '--disable-pip-version-check'], 60000)
-  let names = new Set<string>()
-  try {
-    const json = /\[[\s\S]*\]/.exec(r.out)?.[0] ?? '[]'
-    names = new Set((JSON.parse(json) as Array<{ name: string }>).map(p => p.name.toLowerCase().replace(/_/g, '-')))
-  } catch { /* leave empty */ }
-  pkgCache = { at: Date.now(), names }
-  return names
+const packageChecks = new Map<string, Promise<Set<string>>>()
+
+function getInstalledPackages(python: string): Promise<Set<string>> {
+  const pending = packageChecks.get(python)
+  if (pending) return pending
+  const check = (async () => {
+    if (!existsSync(python)) return new Set<string>()
+    const script = 'import json, importlib.metadata as m; print(json.dumps([d.metadata["Name"] for d in m.distributions()]))'
+    const result = await capture(python, ['-c', script], 10000)
+    if (result.code !== 0) throw new Error('Could not check installed Python packages.')
+    const json = result.out.split(/\r?\n/).find((line) => line.startsWith('['))
+    if (!json) throw new Error('Could not read installed Python packages.')
+    return new Set((JSON.parse(json) as Array<string | null>).flatMap((name) =>
+      name ? [name.toLowerCase().replace(/[_.-]+/g, '-')] : []))
+  })().finally(() => packageChecks.delete(python))
+  packageChecks.set(python, check)
+  return check
 }
 
 export async function getStatus(serverReady: boolean): Promise<EngineStatus> {
-  const [py, have, gpu] = await Promise.all([findPython(), installedPackages(), detectGpu()])
-  const minor = py ? Number(py.version.split('.')[1]) : 0
+  const python = venvPython()
+  const environment = (async () => {
+    const result = hasVenv() ? await capture(python, ['--version'], 8000) : null
+    const managed = result?.code === 0 ? pythonVersionFromOutput(result.out) : null
+    if (managed) return { managed: true, python: managed }
+    const system = await findPython()
+    return { managed: false, python: system ? pythonVersionFromOutput(`Python ${system.version}`) : null }
+  })()
+  const [{ managed, python: py }, have, gpu] = await Promise.all([
+    environment,
+    getInstalledPackages(python).catch(() => null),
+    detectGpu()
+  ])
   const installed: Record<string, boolean> = {}
-  for (const [g, names] of Object.entries(GROUP_PROBE)) installed[g] = GROUP_PROBE_ALL.has(g) ? names.every((n) => have.has(n)) : names.some((n) => have.has(n))
+  if (have) {
+    for (const [group, alternatives] of Object.entries(GROUP_PROBE)) {
+      installed[group] = alternatives.some((names) => names.every((name) => have.has(name)))
+    }
+  }
   installed.gpuamd = hasDml()
   installed.diffrhythm = hasDr()
   installed.singer = hasSinger()
   installed.voicechange = hasVoiceChange()
-  installed.ace15 = hasAce15()
+  installed.ace15 = ace15Runtime() !== null
   installed.acecpp = hasAceCpp()
   installed.separator = hasSep()
   installed.aiinst = hasDdsp()
+  const modelRoot = modelsDir()
+  const { hub, fallback } = whisperCaches(modelRoot)
+  const whisper = (size: 'small' | 'medium'): WeightsStatus => {
+    const primary = whisperModelStatus(hub, size)
+    if (primary.status === 'complete' || fallback === hub) return primary
+    const existing = whisperModelStatus(fallback, size)
+    return existing.status === 'complete' ? existing : primary
+  }
   return {
     pythonFound: py !== null,
     pythonVersion: py?.version ?? null,
-    pythonOk: !!py && minor >= 10 && minor <= 12,
+    pythonOk: !!py && py.minor >= 10 && py.minor <= 12,
     pythonBundled: existsSync(bundledPython()),
     enginesDir: enginesRoot(),
     enginesDirIsDefault: enginesDirSetting() === undefined,
     diskFreeGb: diskFreeGb(),
     ramGb: Math.round(totalmem() / 1e9),
     cpu: cpus()[0]?.model?.trim() ?? '',
-    venvReady: hasVenv(),
+    venvReady: managed,
     installed,
+    weights: {
+      ace15: [{ name: 'ACE-Step 1.5', ...ace15ModelStatus(ace15Checkpoints()) }],
+      demucs: [{ name: 'htdemucs_ft', ...demucsModelStatus(join(modelRoot, MODEL_SUBDIRS.torch, 'hub', 'checkpoints')) }],
+      whisper: [
+        { name: 'Whisper small', ...whisper('small') },
+        { name: 'Whisper medium', ...whisper('medium') }
+      ]
+    },
     gpu,
     pythonHint: pythonGuidance(process.platform, osReleaseText()),
     platform: process.platform,
@@ -912,10 +958,15 @@ async function installDml(py: PythonCmd | null, log: (l: string) => void): Promi
 export async function installGroups(
   groups: string[],
   torchVariant: string,
-  log: (l: string) => void
+  log: (l: string) => void,
+  missingOnly = false
 ): Promise<{ ok: boolean; error?: string }> {
   let py = await findPython()
-  pkgCache = null
+  if (!py && hasVenv()) {
+    const version = await capture(venvPython(), ['--version'], 8000)
+    const parsed = version.code === 0 ? pythonVersionFromOutput(version.out) : null
+    if (parsed) py = { cmd: venvPython(), args: [], version: parsed.version }
+  }
   // no Python 3.10 to 3.12 on the PC: the app sets up its own Python 3.11 first (nothing to do by hand)
   // (ACE-Step 1.5 needs 3.11 or 3.12: a PC that only has a 3.10 gets the app's own 3.11 too)
   // the fast ACE-Step engine (acestep.cpp) is a program with model files: no Python needed for the engine itself, but
@@ -953,7 +1004,7 @@ export async function installGroups(
 
   // An environment built on a very new Python lacks wheels for several engines (basic-pitch,
   // ACE-Step). If a better interpreter is installed now, rebuild the environment with it.
-  if (hasVenv() && py) {
+  if (hasVenv() && py && !missingOnly) {
     const have = await venvPythonMinor()
     const want = Number(py.version.split('.')[1])
     if (have !== null && have >= 13 && want <= 12 && venvDir().endsWith('venv')) {
@@ -962,7 +1013,8 @@ export async function installGroups(
     }
   }
 
-  if (!hasVenv()) {
+  const createdVenv = !hasVenv()
+  if (createdVenv) {
     if (!py) return { ok: false, error: `Python ${MIN_PYTHON.join('.')}+ was not found. ${pythonGuidance(process.platform, osReleaseText())}` }
     mkdirSync(join(venvDir(), '..'), { recursive: true })
     if (await run(py.cmd, [...py.args, '-m', 'venv', venvDir()], log) !== 0) {
@@ -974,7 +1026,8 @@ export async function installGroups(
   const minor = await venvPythonMinor()
   // core first, torch before anything that depends on it
   const order = ['core', 'torch', 'demucs', 'basicpitch', 'matchering', 'whisper', 'video', 'acestep', 'musicgen', 'training', 'muscriptor']
-  const wanted = order.filter(g => g === 'core' || groups.includes(g))
+  // If we just had to create or rebuild the environment, restore its core dependencies.
+  const wanted = order.filter((group) => groups.includes(group) || (group === 'core' && (!missingOnly || createdVenv)))
   const failed: string[] = []
   for (const g of wanted) {
     const args = groupArgs(g, torchVariant)
@@ -1037,7 +1090,7 @@ export async function installGroups(
     }
   }
   // PyTorch and torchaudio must fit together (and to the card): check, and repair once if they do not
-  if (groups.includes('torch') || groups.includes('demucs') || hasVenv()) {
+  if (groups.includes('torch') || groups.includes('demucs') || (!missingOnly && hasVenv())) {
     const r = await checkTorch(torchVariant, log)
     if (!r.ok) { failed.push('torch'); log(r.error ?? 'PyTorch does not work') }
   }

@@ -1,9 +1,11 @@
 """Word-level lyric timing, enhanced LRC and karaoke video export."""
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import uuid
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -104,6 +106,30 @@ def build_ass(words: list[Word], w: int, h: int, highlight: str) -> str:
     return head + "\n".join(events) + "\n"
 
 
+def _local_whisper_model(size: str) -> str:
+    fallback = os.environ.get("AMS_WHISPER_FALLBACK_CACHE")
+    if not fallback or size not in ("small", "medium"):
+        return size
+    from huggingface_hub.constants import HF_HUB_CACHE
+    for cache in dict.fromkeys((HF_HUB_CACHE, fallback)):
+        repo = Path(cache) / f"models--Systran--faster-whisper-{size}"
+        try:
+            revision = (repo / "refs" / "main").read_text().strip()
+            if not re.fullmatch(r"[a-f0-9]{40}", revision):
+                continue
+            snapshot = repo / "snapshots" / revision
+            def downloaded(name: str) -> bool:
+                path = snapshot / name
+                return path.is_file() and path.stat().st_size > 0
+            if all(downloaded(name) for name in ("model.bin", "config.json", "tokenizer.json")) and any(
+                downloaded(name) for name in ("vocabulary.txt", "vocabulary.json")
+            ):
+                return str(snapshot)
+        except (OSError, UnicodeError):
+            continue
+    return size
+
+
 @router.post("/align")
 async def align(req: AlignRequest):
     if not os.path.exists(req.audioPath):
@@ -118,7 +144,7 @@ async def align(req: AlignRequest):
     size = req.model or ("small" if res.low_memory else "medium")
     use_cuda = hw.torch_device == "cuda"
     model = WhisperModel(
-        size,
+        _local_whisper_model(size),
         device="cuda" if use_cuda else "cpu",
         compute_type="int8_float16" if use_cuda else "int8",
     )

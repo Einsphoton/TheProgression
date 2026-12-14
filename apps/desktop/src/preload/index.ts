@@ -12,7 +12,7 @@ const api = {
   engines: {
     status: () => ipcRenderer.invoke('engines:status'),
     setupPending: () => ipcRenderer.invoke('setup:pending'),
-    install: (groups: string[], torchVariant: string) => ipcRenderer.invoke('engines:install', groups, torchVariant),
+    install: (groups: string[], torchVariant: string, missingOnly = false) => ipcRenderer.invoke('engines:install', groups, torchVariant, missingOnly),
     cancel: () => ipcRenderer.invoke('engines:cancel'),
     setDir: (dir: string | null) => ipcRenderer.invoke('engines:set-dir', dir),
     onLog: (cb: (line: string) => void) => {

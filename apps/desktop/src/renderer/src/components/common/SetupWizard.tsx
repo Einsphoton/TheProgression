@@ -25,6 +25,9 @@ const NAMES: Record<string, string> = {
 const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 export function SetupWizard({ status, onClose, onFinish }: { status: EngineStatus; onClose: () => void; onFinish: (view: 'create' | 'timeline') => void }): React.ReactElement {
+  const [detected, setDetected] = useState(status)
+  const [runningSteps, setRunningSteps] = useState<string[]>([])
+  const [checking, setChecking] = useState(false)
   const [step, setStep] = useState<Step>('check')
   const [pkg, setPkg] = useState<PackageId>('recommended')
   const [log, setLog] = useState<string[]>([])
@@ -35,12 +38,14 @@ export function SetupWizard({ status, onClose, onFinish }: { status: EngineStatu
   const [started, setStarted] = useState(0)
   const [now, setNow] = useState(Date.now())
   const logEnd = useRef<HTMLDivElement>(null)
-  const gpu = status.gpu === 'nvidia'
+  const gpu = detected.gpu === 'nvidia'
   const chosen = PACKAGES.find((p) => p.id === pkg)!
-  const needGb = (gpu ? chosen.gbGpu : chosen.gbCpu) + (status.pythonOk ? 0 : 0.2)
-  const free = status.diskFreeGb ?? null
-  const tooLittle = free !== null && chosen.groups.length > 0 && free < needGb + 3
-  const steps = [...(status.pythonOk ? [] : ['python']), ...ORDER.filter((g) => chosen.groups.includes(g))]
+  const missing = chosen.groups.filter((group) => detected.installed[group] === false)
+  const unknown = chosen.groups.some((group) => detected.installed[group] === undefined)
+  const needGb = (gpu ? chosen.gbGpu : chosen.gbCpu) + (detected.pythonOk ? 0 : 0.2)
+  const free = detected.diskFreeGb ?? null
+  const tooLittle = free !== null && missing.length > 0 && missing.length === chosen.groups.length && free < needGb + 3
+  const steps = runningSteps
   const idx = current ? Math.max(0, steps.indexOf(current)) : 0
   const pct = step === 'done' ? 100 : steps.length ? Math.min(99, Math.round(((idx + Math.min(1, sub)) / steps.length) * 100)) : 0
   const elapsed = started ? (now - started) / 1000 : 0
@@ -49,21 +54,47 @@ export function SetupWizard({ status, onClose, onFinish }: { status: EngineStatu
   useEffect(() => { if (step !== 'install') return; const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t) }, [step])
   useEffect(() => { if (showLog) logEnd.current?.scrollIntoView({ block: 'end' }) }, [log, showLog])
 
+  const complete = (): void => {
+    setStep('done')
+    try { localStorage.setItem('ams-setup-done', '1') } catch { /* storage */ }
+  }
+
   const install = async (): Promise<void> => {
-    setStep('install'); setError(null); setLog([]); setStarted(Date.now()); setCurrent(steps[0] ?? null); setSub(0)
+    setChecking(true)
+    setError(null)
+    let latest: EngineStatus
+    try {
+      latest = await window.api.engines.status()
+      setDetected(latest)
+      if (chosen.groups.some((group) => latest.installed[group] === undefined)) {
+        setError(tr('Could not check installed components. Try again.'))
+        return
+      }
+    } catch {
+      setError(tr('Could not check installed components. Try again.'))
+      return
+    } finally {
+      setChecking(false)
+    }
+
+    const groups = chosen.groups.filter((group) => !latest.installed[group])
+    if (!groups.length) { complete(); return }
+    const planned = [...(latest.pythonOk ? [] : ['python']), ...ORDER.filter((group) => groups.includes(group))]
+    setRunningSteps(planned)
+    setStep('install'); setLog([]); setStarted(Date.now()); setCurrent(planned[0] ?? null); setSub(0)
     const off = window.api.engines.onLog?.((line: string) => {
       setLog((l) => [...l.slice(-400), line])
       const m = /^=== (\w+)/.exec(line)
-      if (m && ORDER.includes(m[1])) { setCurrent(m[1]); setSub(0); return }
-      if (/^Step: setting up Python/.test(line)) { setCurrent('python'); setSub(0); return }
+      if (m && planned.includes(m[1])) { setCurrent(m[1]); setSub(0); return }
+      if (planned.includes('python') && /^Step: setting up Python/.test(line)) { setCurrent('python'); setSub(0); return }
       const p = /(\d{1,3})%\|/.exec(line)
       if (p) setSub(Number(p[1]) / 100)
       const mb = /([\d.]+)\/([\d.]+) ([MG])B/.exec(line)
       if (mb && Number(mb[2]) > 0) setSub(Number(mb[1]) / Number(mb[2]))
     })
     try {
-      const r = await window.api.engines.install(chosen.groups, gpu ? 'cuda' : 'cpu')
-      if (r.ok) { setStep('done'); try { localStorage.setItem('ams-setup-done', '1') } catch { /* storage */ } }
+      const r = await window.api.engines.install(groups, latest.gpu === 'nvidia' ? 'cuda' : 'cpu', true)
+      if (r.ok) complete()
       else setError(r.error ?? tr('It did not work.'))
     } catch (e) { setError((e as Error).message) }
     off?.()
@@ -133,8 +164,11 @@ export function SetupWizard({ status, onClose, onFinish }: { status: EngineStatu
                 {PACKAGES.map((p) => {
                   const on = pkg === p.id
                   const gb = gpu ? p.gbGpu : p.gbCpu
+                  const installed = p.groups.filter((group) => detected.installed[group]).length
+                  const remaining = p.groups.filter((group) => detected.installed[group] === false).length
+                  const checked = installed + remaining === p.groups.length
                   return (
-                    <button key={p.id} onClick={() => setPkg(p.id)} style={{ textAlign: 'left', cursor: 'pointer', borderRadius: 12, padding: 16, display: 'flex', flexDirection: 'column', gap: 8,
+                    <button key={p.id} disabled={checking} onClick={() => { setPkg(p.id); setError(null) }} style={{ textAlign: 'left', cursor: 'pointer', borderRadius: 12, padding: 16, display: 'flex', flexDirection: 'column', gap: 8,
                       background: on ? 'color-mix(in srgb, var(--accent) 14%, var(--bg-secondary))' : 'var(--bg-secondary)', border: `2px solid ${on ? 'var(--accent)' : 'var(--border)'}`, color: 'var(--text-primary)' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <span style={{ fontSize: 15, fontWeight: 800 }}>{tr(p.title)}</span>
@@ -144,7 +178,10 @@ export function SetupWizard({ status, onClose, onFinish }: { status: EngineStatu
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                         {p.features.map((f) => <span key={f} style={{ fontSize: 11.5, color: 'var(--text-primary)' }}><span style={{ color: 'var(--green)' }}>✓</span> {tr(f)}</span>)}
                       </div>
-                      <span style={{ marginTop: 'auto', fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }}>{gb ? trf('about {gb} GB', { gb }) : tr('nothing to download')}</span>
+                      <span style={{ marginTop: 'auto', fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }}>{!gb ? tr('nothing to download') : !checked ? tr('Installation status unavailable')
+                        : remaining === 0 ? tr('All components installed')
+                        : installed > 0 ? trf('{installed} installed · {missing} to install', { installed, missing: remaining })
+                        : trf('about {gb} GB', { gb })}</span>
                     </button>
                   )
                 })}
@@ -154,12 +191,15 @@ export function SetupWizard({ status, onClose, onFinish }: { status: EngineStatu
                   {trf('Only {free} GB are free on this drive, about {need} GB are needed. Free some space, or choose a smaller package.', { free: free ?? 0, need: Math.ceil(needGb + 3) })}
                 </div>
               )}
+              {error && <div role="status" style={{ color: 'var(--red)' }}>{error}</div>}
               <span style={{ flex: 1 }} />
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <button className="btn btn-ghost" onClick={() => setStep('check')}>← {tr('Back')}</button>
                 {chosen.groups.length
-                  ? <button className="btn btn-primary" style={{ padding: '9px 22px', fontSize: 13.5 }} disabled={tooLittle} onClick={() => void install()}>{tr('Install now')}</button>
-                  : <button className="btn btn-primary" style={{ padding: '9px 22px', fontSize: 13.5 }} onClick={() => { try { localStorage.setItem('ams-setup-done', '1') } catch { /* storage */ } setStep('done') }}>{tr('Start without AI')}</button>}
+                  ? <button className="btn btn-primary" style={{ padding: '9px 22px', fontSize: 13.5 }} disabled={checking || tooLittle}
+                      onClick={() => void install()}>{checking ? tr('Checking installed components…') : unknown ? tr('Check again')
+                        : missing.length === 0 ? tr('Continue') : tr('Install missing components')}</button>
+                  : <button className="btn btn-primary" style={{ padding: '9px 22px', fontSize: 13.5 }} onClick={complete}>{tr('Start without AI')}</button>}
               </div>
             </>
           )}
@@ -194,7 +234,7 @@ export function SetupWizard({ status, onClose, onFinish }: { status: EngineStatu
                 <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={() => setShowLog(!showLog)}>{showLog ? tr('Hide details') : tr('Show details')}</button>
                 <span style={{ flex: 1 }} />
                 {error
-                  ? <><button className="btn btn-ghost" onClick={onClose}>{tr('Close')}</button><button className="btn btn-primary" onClick={() => void install()}>{tr('Try again')}</button></>
+                  ? <><button className="btn btn-ghost" onClick={onClose}>{tr('Close')}</button><button className="btn btn-primary" disabled={checking} onClick={() => void install()}>{tr('Try again')}</button></>
                   : <button className="btn btn-ghost" onClick={() => void window.api.engines.cancel()}>{tr('Cancel')}</button>}
               </div>
               {showLog && (
@@ -211,7 +251,7 @@ export function SetupWizard({ status, onClose, onFinish }: { status: EngineStatu
                 <span style={{ width: 64, height: 64, borderRadius: 32, background: 'var(--green)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 30, fontWeight: 800 }}>✓</span>
                 <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)' }}>{tr('Ready')}</div>
                 <div style={{ fontSize: 13, color: 'var(--text-secondary)', maxWidth: 460, lineHeight: 1.55 }}>
-                  {chosen.groups.length ? tr('Everything is installed. The AI backend starts in the background; the first use of a model may download it once.') : tr('The Studio is ready. AI engines can be installed any time in Settings → AI Engines.')}
+                  {chosen.groups.length ? tr('The selected components are installed. Model weights are downloaded separately on first use when needed.') : tr('The Studio is ready. AI engines can be installed any time in Settings → AI Engines.')}
                 </div>
               </div>
               <span style={{ flex: 1 }} />
