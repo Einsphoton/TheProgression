@@ -11,7 +11,7 @@ import type { Project, Track } from '../src/renderer/src/types'
 import { matchesQuery, tagCounts } from '../src/renderer/src/lib/librarySearch'
 import type { LibraryTrack } from '../src/renderer/src/lib/api'
 import { alignStarts, leadBeats, phaseAlign } from '../src/renderer/src/beatmatch/store'
-import { stemFile, pianoFocus, deleteBelongsToNotes } from '../src/renderer/src/components/timeline/studioOps'
+import { stemFile, pianoFocus, deleteBelongsToNotes, notesForRegion, editPianoNotes, duplicateTrack, copyRegionsForDrag } from '../src/renderer/src/components/timeline/studioOps'
 import { DEFAULT_PARAMS, paramsFromSettings, settingsOf, toRequest } from '../src/renderer/src/components/create/params'
 import { settingLines } from '../src/renderer/src/lib/songSettings'
 import { autoStructure } from '../src/renderer/src/lib/lyrics'
@@ -21,7 +21,7 @@ import { armedTrack, inputChannel, pickInput } from '../src/renderer/src/audio/r
 import { minMax } from '../src/renderer/src/audio/wave'
 import { applyDeltas, lowShare, roleOf, suggest as mixSuggest, type TrackStat } from '../src/renderer/src/audio/mixAssist'
 import { buildMultiBank } from '../src/renderer/src/audio/soundbank'
-import { cleanPlugins } from '../src/renderer/src/lib/pluginList'
+import { cleanPlugins, isInsertPlugin, pluginVendors } from '../src/renderer/src/lib/pluginList'
 import { lowSpaceMessage, torchSpaceNeededGb } from '../src/main/diskSpace'
 import { ace15ModelStatus } from '../src/main/engine-models'
 import { fitIssueUrl, issueTitle, recentCrashEntries, redactPaths, tailLines } from '../src/renderer/src/lib/issueReport'
@@ -190,13 +190,18 @@ const markers = useProjectStore.getState().project.markers!
 check('markers sorted, cycle marker named', markers[0].end === 6 && markers[0].name === 'Cycle 1' && markers[1].id === mid)
 
 // returns and sends: deleting a return cleans the sends and its automation lane
-useProjectStore.getState().addReturn('reverb')
+useProjectStore.getState().addReturn('reverb', a.id)
 const r = useProjectStore.getState().project.returns![0]
+check('a new bus also creates a send on its source', useProjectStore.getState().project.tracks.find(t => t.id === a.id)?.sends?.[r.id] === 0.25)
+useProjectStore.getState().setSend(c.id, r.id, 0.33)
+check('two tracks can share a bus', useProjectStore.getState().project.tracks.filter(t => t.sends?.[r.id]).length === 2)
 useProjectStore.getState().setSend(a.id, r.id, 0.5)
 useProjectStore.getState().setAutomation(a.id, `send:${r.id}`, [{ beat: 0, value: 0.2 }])
 useProjectStore.getState().removeReturn(r.id)
 const ta = useProjectStore.getState().project.tracks.find((t) => t.id === a.id)!
 check('return removed cleanly', !useProjectStore.getState().project.returns!.length && !(r.id in (ta.sends ?? {})) && !ta.automation?.[`send:${r.id}`])
+
+check('return removal also cleans all other source tracks', useProjectStore.getState().project.tracks.every(t => !t.sends?.[r.id]))
 
 // split respects warp markers: the right part starts at the file second that plays there
 useProjectStore.getState().newProject()
@@ -207,6 +212,18 @@ const clip = useProjectStore.getState().project.tracks[0].clips[0]
 useProjectStore.getState().splitClip(t2.id, clip.id, 2)       // 120 bpm: beat 2 lies halfway to the marker -> 0.5 s
 const right = useProjectStore.getState().project.tracks[0].clips[1]
 check('split with warp markers', near(right.offset ?? -1, 0.5), String(right.offset))
+
+// Transcribed positions come from the full source file in seconds, not the region in beats.
+{
+  const project = useProjectStore.getState().project
+  const note = (startTime: number, duration: number) => ({ startTime, duration, velocity: 88, pitch: 61 })
+  const region = { id: 'cut', offset: 1, startTime: 16, duration: 4 }
+  const result = notesForRegion(region, project, [note(0, 0.4), note(0.5, 1), note(2.5, 1), note(3, 1)])
+  check('audio to MIDI discards notes outside the region', result.length === 2)
+  check('audio to MIDI clamps both edges', result[0].startTime === 0 && result[0].duration === 1 && result[1].startTime === 3 && result[1].duration === 1)
+  const warped = notesForRegion({ ...region, warpMarkers: [{ src: 2, beat: 6 }] }, project, [note(1.5, 1)])
+  check('map both ends of a note across a warp marker', near(warped[0].startTime, 1.5) && near(warped[0].duration, 2.5))
+}
 
 // library search: words, tags, BPM and BPM ranges
 const lt = (o: Partial<LibraryTrack>): LibraryTrack => ({ id: 'x', title: '', file: '', path: '', exists: true, created: 0, duration: 10, engine: '', source: 'generated', prompt: '', lyrics: '', seed: null, favorite: false, notes: '', ...o })
@@ -452,6 +469,10 @@ check('search by stem name and several words', matchesQuery(stemT, 'vocals midni
 {
   const own = { 'track.group': ['Ctrl+Alt+G'], 'transport.stop': ['Space'] }
   const m = buildMap('ableton', own)
+  check('X toggles the bottom mixer in both layouts', m.get('x') === 'view.mixer' && buildMap('cubase').get('x') === 'view.mixer')
+  check('editor shortcuts', m.get('p') === 'view.pianoRoll' && m.get('e') === 'view.pianoRoll' && m.get('i') === 'view.inspector')
+  const macNew = eventToCombo({ key: 'Dead', code: 'KeyN', ctrlKey: false, metaKey: true, altKey: true, shiftKey: false })
+  check('Option Command N opens New Tracks on Mac', !!macNew && m.get(macNew.toLowerCase()) === 'track.new')
   check('own key added', m.get('ctrl+alt+g') === 'track.group')
   check('own key cannot take a layout key', m.get('space') === 'transport.playStop')
   check('taken: layout key', comboTaken('Space', 'ableton', {}).reason === 'used')
@@ -654,6 +675,17 @@ check('search by stem name and several words', matchesQuery(stemT, 'vocals midni
 
 // ── plugin search: empty entries do not break the list ──
 check('plugins: null and nameless entries are left out', cleanPlugins([null, { id: 'a', name: 'Dexed' }, { id: 'b' }, 'x', { id: 'c', name: '' }]).map((p) => p.id).join() === 'a' && cleanPlugins(null).length === 0)
+{
+  const vst3 = { id: 'q10-vst3', name: 'Q10 Stereo', vendor: 'Waves', format: 'VST3', category: 'Fx|EQ',
+    isInstrument: false, file: '/WaveShell.vst3', version: '16.7', inputs: 0, outputs: 0, xml: '<PLUGIN />' }
+  const au = { ...vst3, id: 'q10-au', name: 'Q10 (s)', format: 'AU', category: 'Effect' }
+  const drums = { ...vst3, id: 'drums', name: 'Drum effect', category: 'Fx|Drums' }
+  const groups = pluginVendors([au, vst3, drums]).get('Waves')
+  check('plugins: vendor groups AU and VST3 variants by effect type', groups?.get('EQ')?.length === 2)
+  check('plugins: drum effects stay in the effect picker', !isInstrumentLike(drums) && groups?.get('Drums')?.[0] === drums)
+  check('plugins: ARA-only entries are not ordinary inserts', !isInsertPlugin({ ...vst3, category: 'Fx|OnlyARA' }))
+}
+
 
 // ── album mastering ──
 {
@@ -941,6 +973,8 @@ check('plugins: null and nameless entries are left out', cleanPlugins([null, { i
     lin.every((f) => f.startsWith('/')))
   check('plugin folders: macOS includes the user and system VST3 folders',
     mac.includes('/Users/andy/Library/Audio/Plug-Ins/VST3') && mac.includes('/Library/Audio/Plug-Ins/VST3'))
+  check('plugin folders: macOS lists user and system Audio Unit locations',
+    mac.includes('/Users/andy/Library/Audio/Plug-Ins/Components') && mac.includes('/Library/Audio/Plug-Ins/Components'))
   check('plugin folders: no path of the other system leaks in',
     lin.every((f) => !f.includes('Program Files')) && win.every((f) => !f.startsWith('/')))
 }
@@ -1077,6 +1111,33 @@ check('hardware display: brand colours, dull when idle, warning colour near the 
     JSON.stringify([seg.samplePeak, whole.samplePeak, seg.truePeak, whole.truePeak, seg.rms, whole.rms, seg.correlation, whole.correlation]))
   check('stretches: coarse waveform has the peak', Math.abs(coarseMax - whole.samplePeak / 20 * 20 * 0 - coarseMax) < 1 && coarseMax > 0.5)
 }
+// A session player remains a playable, editable MIDI track after reopening a project.
+{
+  const state = useProjectStore.getState
+  const base = { ...state().project, returns: [], tracks: [{ id: 'drum', name: 'Kit', type: 'midi', color: '#8060ff', aiPlayer: 'drums',
+    fx: [{ id: 'eq', type: 'eq', on: true, p: { low: 2 } }], autoLanes: ['fx:eq:low'], automation: { 'fx:eq:low': [{ beat: 0, value: 0.5 }] },
+    clips: [{ id: 'beat', startTime: 0, duration: 1, performance: { seed: 7, drum: { style: 'rock' } },
+      notes: [{ id: 'n', pitch: 36, velocity: 101, startTime: 0, duration: 1 }] }] }] }
+  const back = parseProject(JSON.stringify({ format: 'ams-project', version: 1, project: base }))
+  check('AI player and region performance survive project loading', back.tracks[0].aiPlayer === 'drums' && back.tracks[0].clips[0].performance?.seed === 7)
+  state().loadProject(back, null); state().selectTrack('drum'); state().selectClip('beat'); state().selectNotes(['n'])
+  editPianoNotes('edit.duplicate')
+  const pair = state().project.tracks[0].clips[0]
+  check('duplicate note extends the region and selects only the copy', pair.duration === 2 && pair.notes?.length === 2 && state().selectedNoteIds[0] === pair.notes[1].id && pair.notes[1].id !== 'n')
+  editPianoNotes('clip.delete'); editPianoNotes('clip.delete')
+  check('empty note deletion cannot remove a region', state().project.tracks[0].clips[0].notes?.length === 1)
+  const copies = copyRegionsForDrag(['beat'])
+  check('option-drag duplicates at the same origin, with distinct note IDs', copies.get('beat') === state().project.tracks[0].clips[1].id && state().project.tracks[0].clips[1].notes?.[0].id !== 'n')
+  state().addReturn('delay', 'drum')
+  const original = state().project.tracks[0]
+  duplicateTrack(original, 'copy')
+  const cloned = state().project.tracks[1]
+  check('copied inserts own independent instances and automation', cloned.fx?.[0].id !== 'eq' && cloned.automation?.[`fx:${cloned.fx?.[0].id}:low`]?.[0].value === 0.5 && cloned.autoLanes?.[0] === `fx:${cloned.fx?.[0].id}:low`)
+  duplicateTrack(original, 'empty', true)
+  const empty = state().project.tracks[1]
+  check('same-settings track keeps routing, not notes or automation', !empty.clips.length && !empty.autoLanes?.length && empty.sends?.[state().project.returns![0].id] === 0.25)
+}
+
 console.log(`${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
 })()

@@ -69,6 +69,8 @@ export const ACTIONS: ActionDef[] = [
   { id: 'zoom.out', label: 'Zoom out', group: 'Zoom', repeatable: true },
 
   { id: 'view.pianoRoll', label: 'Show / hide piano roll', group: 'Views' },
+  { id: 'track.new', label: 'New tracks…', group: 'Views' },
+  { id: 'view.inspector', label: 'Inspector', group: 'Views' },
   { id: 'view.mixer', label: 'Show / hide mixer', group: 'Views' },
   { id: 'view.settings', label: 'Open settings', group: 'Views' },
   { id: 'view.closeSettings', label: 'Close settings', group: 'Views' },
@@ -130,8 +132,10 @@ export const PRESETS: Record<PresetId, Preset> = {
       'tool.drawToggle': ['B'],
       'zoom.in': ['+', '='],
       'zoom.out': ['-'],
-      'view.pianoRoll': ['Shift+Tab', 'F12'],
-      'view.mixer': ['Ctrl+Alt+M'],
+      'track.new': ['Ctrl+Alt+N'],
+      'view.inspector': ['I'],
+      'view.pianoRoll': ['P', 'E', 'Shift+Tab', 'F12'],
+      'view.mixer': ['X', 'Ctrl+Alt+M'],
       'view.settings': ['Ctrl+,'],
       'view.closeSettings': ['Escape'],
       'view.fullscreen': ['F11'],
@@ -160,7 +164,7 @@ export const PRESETS: Record<PresetId, Preset> = {
       'edit.copy': ['Ctrl+C'],
       'edit.cut': ['Ctrl+X'],
       'edit.paste': ['Ctrl+V'],
-      'clip.crossfade': ['X'],
+      'clip.crossfade': ['Shift+X'],
       'edit.duplicate': ['Ctrl+D'],
       'file.new': ['Ctrl+N'],
       'file.open': ['Ctrl+O'],
@@ -180,7 +184,9 @@ export const PRESETS: Record<PresetId, Preset> = {
       'zoom.in': ['H'],
       'zoom.out': ['G'],
       'view.pianoRoll': ['Ctrl+E'],
-      'view.mixer': ['F3'],
+      'track.new': ['Ctrl+Alt+N'],
+      'view.inspector': ['Alt+I'],
+      'view.mixer': ['X', 'F3'],
       'view.closeSettings': ['Escape'],
     },
   },
@@ -208,6 +214,7 @@ export function eventToCombo(e: KeyLike): string | null {
   // (a letter, "Unidentified", or the character AltGr would type). So:
   //  - a typed character (@, €, {, ...) is typing, not a shortcut;
   //  - otherwise a letter or digit key is read from the physical key (e.code): Ctrl+Alt+K on every layout.
+  if (e.metaKey && e.altKey && e.code === 'KeyN') return 'Ctrl+Alt+N'
   const altgr = !!e.getModifierState?.('AltGraph')
   if (altgr || (e.ctrlKey && e.altKey)) {
     if (e.key.length === 1 && !/[a-z0-9 ]/i.test(e.key)) return null
@@ -232,7 +239,7 @@ export function eventToCombo(e: KeyLike): string | null {
     main = e.key
   }
 
-  const mods = [e.ctrlKey ? 'Ctrl' : '', e.altKey ? 'Alt' : '', e.shiftKey && !shiftInKey ? 'Shift' : '']
+  const mods = [e.ctrlKey || e.metaKey ? 'Ctrl' : '', e.altKey ? 'Alt' : '', e.shiftKey && !shiftInKey ? 'Shift' : '']
   return [...mods.filter(Boolean), main].join('+')
 }
 

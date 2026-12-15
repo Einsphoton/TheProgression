@@ -11,6 +11,10 @@ import { historySize, redo, undo } from '../../shortcuts/history'
 import { FileMenu } from './FileMenu'
 import { runSyncAll, runSyncSelected, selectedAudioIds, useBeatMatch } from '../../beatmatch/store'
 import logo from '../../brand/logo.png'
+import { barAt, beatToSec } from '../../audio/timemap'
+import { Icon } from './StudioIcon'
+import { toggleLoop } from '../timeline/studioOps'
+import { runAction } from '../../shortcuts/handlers'
 import { PRODUCT_NAME } from '../../brand/identity'
 
 // Level meter of the master output: real peaks from the audio engine, with a short fall-back
@@ -47,27 +51,25 @@ function LevelMeter(): React.ReactElement {
 // The song position of the playhead: bar . beat . sixteenth (like a DAW), or minutes:seconds. A click switches.
 function PositionDisplay(): React.ReactElement {
   const beat = useAudioStore((s) => s.currentBeat)
-  const perBar = useProjectStore((s) => s.project.timeSignature?.[0] ?? 4)
-  const bpm = useProjectStore((s) => s.project.bpm || 120)
+  const project = useProjectStore(s => s.project)
+  const { index, beat: start, num, den } = barAt(project, beat)
   const [asTime, setAsTime] = useState(() => { try { return localStorage.getItem('ams-pos-time') === '1' } catch { return false } })
-  const whole = Math.floor(beat)
-  const bar = Math.floor(whole / perBar) + 1
-  const inBar = (whole % perBar) + 1
-  const sixteenth = Math.floor((beat - whole) * 4) + 1
-  const sec = (beat * 60) / bpm
+  const local = (beat - start) * den / 4
+  const sec = beatToSec(project, beat)
   const text = asTime
     ? `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}.${String(Math.floor((sec % 1) * 10))}`
-    : `${bar}.${inBar}.${sixteenth}`
+    : `${String(index + 1).padStart(3, '0')} ${Math.floor(local) + 1} ${Math.floor((local % 1) * 4) + 1} ${String(Math.floor((local * 4 % 1) * 240) + 1).padStart(3, '0')}`
   return (
-    <div className="tb-position" style={{ cursor: 'pointer' }}
+    <><div className="tb-position" style={{ cursor: 'pointer' }}
       data-tooltip={asTime ? 'Song position in minutes:seconds. Click: bar . beat . sixteenth' : 'Song position: bar . beat . sixteenth (1.1.1 = the very start). Click: minutes:seconds'}
       onClick={() => { const v = !asTime; setAsTime(v); try { localStorage.setItem('ams-pos-time', v ? '1' : '0') } catch { /* no storage */ } }}>
-      {text}
-    </div>
+      <small>{asTime ? tr('Time') : tr('Position')}</small>{text}
+    </div><div className="signature"><small>{tr('Meter')}</small>{num}/{den}</div></>
   )
 }
 
 export function TopBar(): React.ReactElement {
+  const { activeView, setActiveView, sidebarOpen, toggleSidebar, shortcutPreset } = useUIStore()
   const chatOpen = useUIStore((s) => s.chatOpen)
   const setChatOpen = useUIStore((s) => s.setChatOpen)
   const { t } = useTranslation()
@@ -114,6 +116,7 @@ export function TopBar(): React.ReactElement {
   }
 
   return (
+    <>
     <header className={`app-topbar${/Mac/.test(navigator.platform) && navigator.userAgent.includes('Electron/') ? ' progression-topbar-mac' : ''}`} style={{ paddingInlineEnd: 8, gap: 0 }}>
 
       {/* Logo — no-drag region */}
@@ -135,8 +138,11 @@ export function TopBar(): React.ReactElement {
 
       <div className="tb-divider" />
 
-      {/* Transport */}
-      <div className="tb-section" style={{ gap: 3 }}>
+      <span className="session-name">{dirty ? '• ' : ''}{project.name === 'Untitled Project' ? tr('Untitled Project') : project.name}</span>
+      <div className="transport tb-section">
+        <button className="tb-btn" title={tr('Go to beginning')} onClick={() => runAction('transport.toStart')}>
+          <svg width="15" height="14" viewBox="0 0 15 14" fill="currentColor"><path d="M1 1h2v12H1zM13 1L4 7l9 6z"/></svg>
+        </button>
         {/* Back to start */}
         <button className="tb-btn" onClick={() => (stopAction(isPlaying, stopStays) === 'pause' ? pause() : stop())}
           onContextMenu={(e) => { e.preventDefault(); setStopMenu({ x: e.clientX, y: e.clientY }) }}
@@ -180,15 +186,8 @@ export function TopBar(): React.ReactElement {
 
       <div className="tb-divider" />
 
-      {/* Position */}
-      <div className="tb-section">
+      <div className="tb-section lcd">
         <PositionDisplay />
-      </div>
-
-      <div className="tb-divider" />
-
-      {/* BPM */}
-      <div className="tb-section">
         <div className="tb-bpm">
           <span style={{ color: 'var(--text-muted)', fontSize: 9, fontWeight: 600, letterSpacing: '0.08em' }}>BPM</span>
           <input
@@ -226,24 +225,7 @@ export function TopBar(): React.ReactElement {
         </button>
       </div>
 
-      {/* Time sig */}
-      <div className="tb-section" style={{ marginLeft: 4 }}>
-        <div style={{
-          display: 'flex', flexDirection: 'column', alignItems: 'center',
-          lineHeight: 1.1, padding: '0 6px',
-          background: 'var(--bg-tertiary)',
-          border: '1px solid var(--border-mid)',
-          borderRadius: 6, height: 32,
-          justifyContent: 'center'
-        }}>
-          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)' }}>4</span>
-          <div style={{ width: '100%', height: 1, background: 'var(--border-mid)' }} />
-          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)' }}>4</span>
-        </div>
-      </div>
-
-      <div className="tb-divider" />
-
+      <button className="tb-btn cycle-button" aria-pressed={!!project.loop?.enabled} title={tr('Cycle')} onClick={toggleLoop}><Icon name="loop" size={18}/></button>
       {/* Metronome */}
       <div className="tb-section">
         <button
@@ -263,26 +245,6 @@ export function TopBar(): React.ReactElement {
 
       {/* Spacer */}
       <div style={{ flex: 1, WebkitAppRegion: 'drag' } as React.CSSProperties} />
-
-      {/* the AI assistant panel, when it is closed: open it again */}
-      {!chatOpen && (
-        <>
-          <div className="tb-divider" />
-          <button className="tb-ai" onClick={() => setChatOpen(true)} title={tr('Open the AI assistant')}
-            style={{ background: 'var(--accent)', border: 'none', cursor: 'pointer', color: '#fff', fontSize: 12, fontWeight: 700,
-              padding: '6px 12px', borderRadius: 8, margin: '0 6px', display: 'inline-flex', alignItems: 'center', gap: 6,
-              WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-            ✦ {tr('AI assistant')}
-          </button>
-        </>
-      )}
-
-      {/* Project name */}
-      <div className="tb-section" style={{ color: 'var(--text-muted)', fontSize: 11 }}>
-        {dirty ? '• ' : ''}{project.name === 'Untitled Project' ? tr('Untitled Project') : project.name}
-      </div>
-
-      <div className="tb-divider" />
 
       {/* Master volume */}
       <div className="tb-section tb-volume">
@@ -317,8 +279,22 @@ export function TopBar(): React.ReactElement {
         </div>
       )}
 
-      {/* Right window drag padding */}
-      <div style={{ width: 80, WebkitAppRegion: 'drag' } as React.CSSProperties} />
+      <button className="tb-btn" aria-label={tr('Settings')} title={tr('Settings')} onClick={() => activeView === 'settings' ? useUIStore.getState().closeSettings() : setActiveView('settings')}><Icon name="settings" size={18}/></button>
     </header>
+    <nav className="workspace-nav">
+      <button aria-pressed={sidebarOpen} onClick={toggleSidebar} title={tr('Inspector') + (shortcutPreset === 'cubase' ? ' (Alt+I)' : ' (I)')}><Icon name="inspector" />{tr('Inspector')}</button>
+      <button aria-pressed={activeView === 'library'} onClick={() => setActiveView(activeView === 'library' ? useUIStore.getState().editor : 'library')}><Icon name="library" />{tr('Library')}</button>
+      <i />
+      <button aria-pressed={activeView === 'timeline'} onClick={() => setActiveView('timeline')}><Icon name="studio" />Studio</button>
+      <button aria-pressed={activeView === 'piano-roll'} onClick={() => runAction('view.pianoRoll')}><Icon name="midi" />Piano Roll <kbd>{shortcutPreset === 'cubase' ? '⌃E' : 'P'}</kbd></button>
+      <button aria-pressed={activeView === 'mixer'} onClick={() => runAction('view.mixer')}><Icon name="aux" />{tr('Mixer')} <kbd>X</kbd></button>
+      <span style={{ flex: 1 }} />
+      <button aria-pressed={activeView === 'create'} onClick={() => setActiveView('create')}><Icon name="create" />{tr('Create music')}</button>
+      <select value="" aria-label={tr('Tools')} onChange={e => { setActiveView(e.target.value as 'mastering' | 'vocal-editor'); e.target.blur() }}>
+        <option value="" disabled>{tr('Tools')}</option><option value="vocal-editor">{tr('Vocal Editor')}</option><option value="mastering">{tr('Mastering')}</option>
+      </select>
+      <i /><button className="assistant-toggle" aria-pressed={chatOpen} onClick={() => setChatOpen(!chatOpen)}><Icon name="ai" />{tr('AI Assistant')}</button>
+    </nav>
+    </>
   )
 }

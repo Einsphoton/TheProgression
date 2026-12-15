@@ -2556,10 +2556,13 @@
   "How strongly this LoRA shapes the sound. Higher = more of its style, a bigger difference between the versions.": "Wie stark dieses LoRA den Klang prägt. Höher = mehr von seinem Stil, ein größerer Unterschied zwischen den Versionen.",
   "Careful with advice on GitHub:": "Vorsicht mit Ratschlägen auf GitHub:",
   "only the owner (pierrecinema) and the assistant Claude answer in the issues of this project. Spam accounts post fake “fixes” with PowerShell commands. Never run a command from a comment.": "In den Issues dieses Projekts antworten nur der Besitzer (pierrecinema) und der Assistent Claude. Spam-Konten posten falsche „Lösungen“ mit PowerShell-Befehlen. Führe nie einen Befehl aus einem Kommentar aus.",
-  "This is your favourite model: Create starts with it. Click to remove the star.": "Das ist dein Favorit: Create startet immer mit diesem Modell. Klick entfernt den Stern.",
-  "Make this model your favourite: Create starts with it every time.": "Dieses Modell zum Favoriten machen: Create startet jedes Mal damit.",
+  "Remove as favourite model": "Modell aus den Favoriten entfernen",
+  "Use this model by default in new sessions": "Dieses Modell in neuen Sitzungen standardmäßig verwenden",
   "Made by the ACE Music app on this PC:": "Erzeugt von der ACE-Music-App auf diesem PC:",
   "Works only with an NVIDIA graphics card. Install and start the app first.": "Funktioniert nur mit einer NVIDIA-Grafikkarte. Installiere und starte zuerst die App.",
   "Optional song model:": "Optionales Song-Modell:",
+  "Non-commercial use only": "Nur für die nichtkommerzielle Nutzung",
+  "Model licences and track rights": "Modelllizenzen und Rechte an Tracks",
+  "Before publishing a track, check the model licence and the rights to any lyrics, voices or samples you used.": "Prüfe vor der Veröffentlichung die Modelllizenz und die Rechte an verwendeten Texten, Stimmen oder Samples.",
   "e.g. drum loop, tight kick and hi-hats, 120 bpm, no vocals": "z. B. Drum-Loop, straffe Kick und Hi-Hats, 120 bpm, kein Gesang"
 }

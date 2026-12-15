@@ -1,0 +1,251 @@
+/* The editor is one surface: transport, workspace switcher and tracks. */
+:root[data-theme="dark"], :root:not([data-theme]) {
+  color-scheme: dark;
+  --bg-primary:#1b1d21; --bg-secondary:#292c31; --bg-panel:#24272c; --bg-tertiary:#34383f;
+  --bg-elevated:#41464f; --bg-track:#282b30; --bg-hover:#414853;
+  --border:#131519; --border-mid:#444851; --border-subtle:#34373e; --border-strong:#636a78;
+  --accent:#297ce0; --accent-hover:#3988ec; --accent-light:#8bc3ff; --accent-dim:#274565;
+  --text-primary:#f2f3f6; --text-secondary:#c7cbd2; --text-muted:#a0a6b0; --text-disabled:#747a84;
+}
+:root[data-theme="light"] { --border:#c4c7cd; --bg-hover:#cbd4e2; --accent-dim:#c6e0ff; --accent-light:#1258a6; --text-muted:#626978 }
+:root { --topbar-h:58px; --statusbar-h:23px; --hair:color-mix(in srgb,var(--text-primary) 9%,transparent) }
+.app-shell { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif; font-variant-numeric:tabular-nums }
+.app-body,.app-main { position:relative; min-height:0 }
+.app-topbar { background:linear-gradient(180deg,var(--bg-tertiary),var(--bg-secondary)); border-bottom-color:var(--border); white-space:nowrap }
+.app-topbar button { flex-shrink:0 }
+.session-name { min-width:0; flex:1; font-size:12px; color:var(--text-secondary); overflow:hidden; text-overflow:ellipsis; padding:0 14px 0 4px }
+.transport { border:1px solid #0007; border-radius:7px; box-shadow:0 1px #ffffff10; overflow:hidden; gap:1px; background:#0003 }
+.transport .tb-btn { width:36px; height:34px!important; border-radius:0!important; color:var(--text-primary); background:var(--bg-tertiary); box-shadow:inset 0 1px #ffffff0c }
+.transport .tb-btn:hover { background:var(--bg-elevated) }
+.transport .record { color:#ff555a }
+.transport .record.active { background:#da323c; color:#fff }
+.transport [data-play].active { background:#27a55a; color:white }
+.lcd { margin-right:6px; height:44px; gap:0; border-radius:7px; border:1px solid #090c0f; background:#12181e; box-shadow:inset 0 2px 5px #0007,0 1px #ffffff18; font-family:ui-monospace,'SF Mono',monospace; color:#d9edff }
+.lcd .tb-position,.lcd .tb-bpm,.signature { height:34px; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:2px; padding:0 13px; background:none; color:inherit; font-size:16px; font-weight:550; border:none; border-radius:0; line-height:18px; letter-spacing:.02em }
+.lcd .tb-position { min-width:142px }
+.lcd .tb-bpm { order:1; padding:0 6px; border-left:1px solid #ffffff24 }
+.lcd .tb-bpm input { height:18px; font:inherit; color:inherit; width:65px; padding:0;background:none;border:0 }
+.signature { order:2; border-left:1px solid #ffffff24 }
+.lcd small, .lcd .tb-bpm span { font:600 9px/11px -apple-system,system-ui,sans-serif; color:#859dae!important; text-transform:uppercase; letter-spacing:.09em }
+.cycle-button[aria-pressed=true] { background:#f4bc4f; color:#271900 }
+.workspace-nav,.editor-caption,.tracks-title,.new-tracks header,.new-tracks footer { display:flex; align-items:center; gap:8px }
+.workspace-nav { flex:none; padding:5px 10px; gap:4px; background:var(--bg-panel); border-bottom:1px solid var(--border); overflow-x:auto }
+.workspace-nav button,.workspace-nav select,.editor-caption button,.tracks-title button,.inspector .player-button,.new-tracks header button,.audio-actions button,.studio-notice button,.empty-tracks button { display:inline-flex; align-items:center; gap:7px; border:0; background:transparent; font-weight:500; line-height:1.2; font-family:inherit; font-size:12px; color:var(--text-secondary); border-radius:5px; cursor:pointer; padding:6px 10px; white-space:nowrap }
+.workspace-nav button:hover,.workspace-nav select:hover,.editor-caption button:hover,.tracks-title button:hover,.audio-actions button:hover,.new-tracks header button:hover { color:var(--text-primary); background:var(--bg-elevated) }
+.workspace-nav i { height:18px; width:1px; margin:0 7px; background:var(--border-mid) }
+.workspace-nav kbd { color:var(--text-muted); font:10px ui-monospace,monospace; border-radius:3px; padding:1px 4px; background:#0002 }
+.workspace-nav [aria-pressed=true] { color:var(--accent-light); background:var(--accent-dim); box-shadow:inset 0 0 0 1px #89b6ff22 }
+.workspace-nav .assistant-toggle svg,.player-button svg { color:#bb99ff }
+.workspace-nav .assistant-toggle[aria-pressed=true],.inspector .player-button { color:#dbccff; background:#493a64 }
+.workspace-nav select { padding-right:4px; width:auto; height:28px }
+.workspace-nav option { background:var(--bg-panel) }
+.arrangement:not([hidden]),.piano-pane:not([hidden]) { display:flex; flex-direction:column; min-height:0 }
+.arrangement { flex:1 }
+.piano-pane,.floating-mixer { flex:none; position:relative; overflow:hidden; background:var(--bg-secondary); border-top:1px solid var(--border); box-shadow:0 -3px 12px #0002 }
+.piano-body { flex:1; min-height:0 }
+.piano-body>div>div:first-child { font-size:11px }
+.editor-caption { height:32px; flex:none; padding:0 9px 0 12px; color:var(--text-primary); background:var(--bg-tertiary); font-size:12px; font-weight:600; border-bottom:1px solid var(--border) }
+.editor-caption button,.tracks-title button { padding:4px 6px }
+.track-tag { flex:1; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.editor-resize { position:absolute; top:0; height:7px; left:0; right:0; z-index:10; cursor:row-resize; touch-action:none }
+.editor-resize::after { content:''; display:block; width:52px; height:3px; border-radius:3px; margin:2px auto; background:var(--border-strong) }
+.editor-resize:hover::after { background:var(--accent-light) }
+.tool-window { position:absolute; inset:0; z-index:60; background:var(--bg-primary); display:flex; flex-direction:column; min-height:0; overflow:hidden }
+.tool-window.player-window,.tool-window.transcription-window { inset:3% 3%; box-shadow:0 18px 60px #0009,0 0 0 100vw #090b1055; border:1px solid var(--border-strong); border-radius:10px }
+/* Track controls and the arrangement share the same vertical origin. */
+.studio-toolbar { flex-wrap:nowrap!important; overflow-x:auto; min-height:39px; background:var(--bg-secondary) }
+.studio-toolbar>span { flex-shrink:0; white-space:nowrap; border:0!important; background:transparent!important; padding:0!important }
+.studio-toolbar>span+span:not(:empty) { border-left:1px solid var(--border-mid)!important; padding-left:6px!important; border-radius:0!important }
+.studio-toolbar .btn,.studio-toolbar select { height:25px; padding:2px 7px; border-radius:4px; display:inline-flex; align-items:center; gap:4px; font-size:11px }
+.studio-toolbar .studio-more { width:30px; appearance:none; justify-content:center; cursor:pointer; text-align:center; padding:0 }
+.studio-notice { position:absolute; top:44px; right:10px; z-index:30; border:1px solid var(--border-strong); color:var(--text-primary); background:var(--bg-tertiary); padding:6px 12px; border-radius:6px; font-size:12px; max-width:min(500px,80%); box-shadow:0 4px 16px #0004; display:flex; align-items:center }
+.tracks-title { height:100%; padding:0 4px; font-size:12px }
+.tracks-title strong { color:var(--text-primary) }
+.tracks-title span { flex:1; color:var(--text-muted) }
+.tracks-title button { background:var(--bg-tertiary); box-shadow:inset 0 0 0 1px var(--border-mid) }
+.meter-grid { position:absolute; top:0; bottom:0; pointer-events:none; background-image:linear-gradient(90deg,var(--hair) 1px, transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--text-primary) 4%,transparent) 1px,transparent 1px),linear-gradient(90deg,transparent 50%,#0000000e 50%); background-size:var(--measure) 100%,var(--pulse) 100%,calc(2 * var(--measure)) 100% }
+.track-grid::after { content:''; display:block; height:46px; position:sticky; left:0; width:var(--header); border-right:1px solid var(--border); pointer-events:none }
+.track-header { display:block; padding-left:48px!important; overflow:hidden; box-shadow:inset 0 1px #ffffff09 }
+.track-header.chosen { background-color:var(--bg-hover)!important }
+.track-symbol { display:flex; flex-direction:column; gap:6px; align-items:center; justify-content:center; padding:0; position:absolute; top:0; bottom:0; left:8px; width:34px; cursor:pointer; background:none; border:none }
+.track-symbol small { color:var(--text-muted); font-size:10px; letter-spacing:.05em }
+.track-header.compact .track-symbol small,.track-header.compact>div:nth-last-child(2) { display:none }
+.region { box-shadow:0 2px 4px #0002; transition:filter .12s }
+.region:hover { filter:brightness(1.12) }
+.region.chosen { box-shadow:0 0 0 1px #fff8,0 2px 6px #0006 }
+.empty-tracks { position:sticky; left:0; width:var(--header); display:grid; padding:10px; gap:6px; border-bottom:1px solid var(--border); background:var(--bg-panel); border-right:1px solid var(--border) }
+.empty-tracks button { padding:9px 12px; background:var(--bg-tertiary) }
+.empty-tracks button:hover { color:var(--text-primary); background:var(--bg-elevated) }
+.region-menu { max-height:calc(100vh - 16px); overflow:auto; max-width:min(390px,96vw) }
+.audio-actions { display:grid; border-bottom:1px solid var(--border-mid); padding-bottom:5px; margin-bottom:5px }
+.audio-actions small { color:var(--text-muted); padding:5px 9px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:275px }
+.audio-actions button { color:var(--accent-light) }
+.audio-actions select { max-width:280px }
+.audio-actions button:disabled { opacity:.45; cursor:wait }
+/* Inspector and channel-strip slots */
+.inspector { width:228px; flex:none; background:var(--bg-panel); border-right:1px solid var(--border); display:flex; flex-direction:column; gap:8px; overflow:auto; padding:0 12px 12px; color:var(--text-secondary); font-size:11px }
+.inspector>* { flex-shrink:0; min-width:0 }
+.inspector>.editor-caption { margin:0 -12px 4px; position:sticky; top:0; z-index:4; height:39px }
+.inspector>b,.project-info b,.inspector summary { font-size:10px!important; font-weight:650; letter-spacing:.08em; color:var(--text-muted)!important; text-transform:uppercase; padding-top:9px; border-top:1px solid var(--border-mid); margin-top:2px }
+.inspector summary { cursor:pointer; padding-bottom:6px }
+.inspector input[type=range] { min-width:0; accent-color:var(--accent); height:14px }
+.inspector .player-button { justify-content:center; font-size:11px }
+.inspector select,.strip-patch select,.channel-slots select { min-width:0; max-width:100%; font-size:11px!important; height:25px; border-radius:4px; background:var(--bg-tertiary); border:1px solid var(--border-mid); padding:2px 6px; color:var(--text-primary); cursor:pointer; text-overflow:ellipsis }
+.channel-input,.project-info label { display:flex; align-items:center; gap:8px; justify-content:space-between }
+.channel-input select { flex:1; max-width:140px!important; height:24px!important }
+.project-info { display:grid; gap:13px; color:var(--text-muted); font-size:12px }
+.project-info b:first-child { border:none; padding-top:2px }
+.project-info span,.project-info strong { color:var(--text-primary); overflow-wrap:anywhere }
+.project-info strong { font-size:14px }
+.region-meta { display:grid; gap:2px; background:var(--bg-primary); border-radius:4px; padding:6px 9px; overflow-wrap:anywhere }
+.region-meta small { color:var(--text-muted) }
+.channel-slots { display:flex; flex-direction:column; gap:3px; font-size:11px }
+.insert-slot,.send-slot { display:flex; gap:1px; align-items:center; border-radius:4px; color:#d8dbe2; background:#474b52; overflow:hidden }
+.insert-slot.enabled { background:#2968a4; color:white }
+.channel-slots button { border:none; padding:0 5px; height:24px; font-size:11px; background:transparent; color:inherit; cursor:pointer; display:grid; align-items:center }
+.channel-slots button:hover { background:#0003 }
+.channel-slots button:disabled { opacity:.3 }
+.channel-slots .insert-name,.send-slot span { display:block; flex:1; padding:0; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.fx-parameters { padding:5px 6px; display:grid; gap:4px; font-size:10px; color:var(--text-secondary); background:var(--bg-primary); border-radius:4px }
+.fx-parameters label { justify-content:space-between }
+.fx-parameters input { flex:1; min-width:24px }
+.send-slot { background:#225852; color:#c6f4e8; padding:4px 4px 3px 8px }
+.send-slot label { display:flex; flex-wrap:wrap; align-items:center; width:calc(100% - 16px); font-size:10px }
+.send-slot input { flex-basis:100%; width:100%; margin:0; accent-color:#5edabe!important; height:13px }
+/* Bottom console */
+.floating-mixer { max-height:calc(100% - 132px); margin:0 6px 6px; border:1px solid var(--border-strong); border-radius:9px; box-shadow:0 -8px 30px #0005; z-index:15 }
+.floating-mixer .editor-caption { color:#e8edf2; background:linear-gradient(#353b43,#292e35) }
+.mix-strip { flex:none; width:126px; overflow:hidden; border-radius:5px; background:#2a3038; box-shadow:inset 0 0 0 1px #11161b }
+.mix-strip.selected { outline:1px solid #9fb4ce; background:#384250 }
+.strip-patch { display:grid; grid-template-columns:minmax(0,1fr); gap:3px; height:138px; overflow:auto; padding:3px 7px; align-content:start; font-size:10px; color:#c1c7d0 }
+.strip-patch>span { line-height:22px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.strip-patch select { height:22px; width:100%; font-size:10px!important }
+.strip-patch .fx-parameters label { flex-wrap:wrap }
+.strip-patch .fx-parameters input { order:2; flex-basis:100% }
+.mix-summary { overflow:auto }
+.mix-summary>div { flex:none!important; border-radius:6px!important; overflow:visible!important; padding:8px!important }
+/* New Tracks is a native modal: tab and escape stay within the sheet. */
+.new-tracks { width:min(620px,92vw); margin:auto; background:var(--bg-secondary); color:var(--text-primary); border-radius:13px; padding:0; border:1px solid var(--border-strong); box-shadow:0 30px 90px #0009; font-size:13px }
+.new-tracks::backdrop { background:#090b116b; backdrop-filter:blur(2px) }
+.new-tracks header,.new-tracks footer { background:var(--bg-panel); padding:13px 20px; border-bottom:1px solid var(--border); justify-content:space-between }
+.new-tracks header b { font-size:15px; font-weight:600 }
+.new-tracks footer { border-top:1px solid var(--border); border-bottom:none }
+.new-tracks footer button { min-width:86px; justify-content:center }
+.new-tracks footer input { width:56px; margin-left:7px; font-size:13px }
+.track-kinds { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; padding:21px 20px 0 }
+.track-kinds button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; background:var(--bg-panel); color:var(--text-secondary); border-radius:8px; border:1px solid var(--border-mid); font-size:12px; padding:14px 4px; min-height:104px; cursor:pointer }
+.track-kinds button svg { color:var(--tint) }
+.track-kinds button:hover { background:var(--bg-tertiary) }
+.track-kinds button[aria-pressed=true] { border-color:var(--tint); background:color-mix(in srgb,var(--tint) 12%,var(--bg-primary)); color:var(--text-primary) }
+.track-fields { display:grid; gap:11px; margin:23px 50px; min-height:143px; align-content:start }
+.track-fields label { display:grid; grid-template-columns:30% 1fr; gap:13px; text-align:right; align-items:center; color:var(--text-secondary); font-size:12px }
+.track-fields label.arm-check { display:flex; margin-left:calc(30% + 13px); gap:8px; cursor:pointer }
+.track-fields select,.track-fields input:not([type=checkbox]) { height:30px!important; min-width:0; width:100%; max-width:none!important; padding:4px 8px!important; font-size:12px!important }
+.track-fields p { margin:0; text-align:center; font-size:12px; color:var(--text-muted) }
+@media(max-width:1260px) { .app-title,.workspace-nav kbd { display:none } .workspace-nav button { padding:6px 8px } .session-name { max-width:13vw } }
+@media(max-width:1100px) { .session-name,.app-topbar .tb-volume,.progression-wordmark,.workspace-nav i { display:none } .workspace-nav button { padding:6px; gap:5px } .inspector { width:206px } .app-topbar .tb-divider { margin:0 4px } .ai-chat-sidebar:not(.collapsed) { position:absolute; z-index:75; inset:0 0 0 auto; box-shadow:-4px 0 24px #0004 } }
+.start-session { position:absolute; inset:52px 0 0 250px; z-index:8; pointer-events:none; display:flex; justify-content:center; align-items:center; gap:16px; flex-direction:column; color:var(--text-secondary); font-size:14px }
+.start-session button { pointer-events:auto; display:flex; align-items:center; justify-content:center; gap:6px; padding:8px 13px; font-size:12px; cursor:pointer }
+.start-session kbd { color:var(--text-muted); font:11px system-ui; margin-left:6px }
+.empty-wave { background:none; border:none; color:var(--accent-light); height:56px; gap:3px!important; opacity:.68 }
+.empty-wave:hover { opacity:1 }
+.empty-wave i { width:3px; border-radius:2px; background:currentColor }
+.empty-tracks button:first-child svg { color:#62d698 }
+.empty-tracks button:nth-child(2) svg { color:#62b4ff }
+.empty-tracks button:last-child svg { color:#bb98ff }
+.studio-playhead { --accent:#f1f4fc }
+.player-switch { display:flex; align-items:center; gap:4px; background:#24272d; padding:6px; border-radius:6px; flex-wrap:wrap }
+.player-switch button { border:0; background:transparent; color:#c2c9d4; font-size:12px; padding:7px 14px; border-radius:5px; cursor:pointer }
+.player-switch button[aria-pressed=true],.player-switch button:hover { background:#50406e; color:white }
+.player-switch button:last-child { margin-left:auto; color:#c6aeff }
+@media(max-height:680px) { .start-session { gap:8px } .empty-wave { display:none!important } }
+/* A short travel slider stays inside the third row of a track header. */
+:is(.arrangement,.piano-body,.inspector,.floating-mixer) input[type=range] { appearance:none; cursor:pointer; background:transparent; padding:0; margin:0; min-width:0; height:14px; border:0; box-shadow:none }
+:is(.arrangement,.piano-body,.inspector,.floating-mixer) input[type=range]::-webkit-slider-runnable-track { background:#13171c; box-shadow:0 1px 0 #ffffff21,inset 0 1px 2px #0008; border-radius:6px; height:5px }
+:is(.arrangement,.piano-body,.inspector,.floating-mixer) input[type=range]::-webkit-slider-thumb { appearance:none; width:12px; height:13px; margin-top:-4px; border:1px solid #101319; border-radius:3px; background:linear-gradient(90deg,transparent 45%,#505862 45% 55%,transparent 55%),linear-gradient(#fff,#a0a8b4); box-shadow:0 1px 2px #0007 }
+:is(.arrangement,.piano-body,.inspector,.floating-mixer) input[type=range]:disabled { opacity:.6; cursor:default }
+.return-row input:not([type=range]),.return-row select,.track-header input:not([type=range]) { height:20px; padding:1px 4px }
+.return-row label { display:flex; align-items:center; gap:5px; white-space:nowrap }
+.instrument-draft { display:grid; grid-template-columns:30% minmax(0,1fr) auto; gap:13px; text-align:right; align-items:center; color:var(--text-secondary); font-size:12px }
+.btn.audition { padding:4px 6px; flex:none; align-items:center; justify-content:center; display:inline-flex }
+.piano-tools.compact { flex-wrap:nowrap!important; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin }
+.piano-tools.compact>* { flex-shrink:0; white-space:nowrap }
+.piano-tools :is(input[type=number],select) { height:24px; padding:2px 5px; font-size:11px }
+.piano-ruler { flex:none; height:22px; position:relative; overflow:hidden; cursor:pointer; background:var(--bg-panel); border-bottom:1px solid var(--border); font:10px/18px ui-monospace,monospace; color:var(--text-secondary) }
+.piano-ruler span,.measure-lines { position:absolute; top:0; bottom:0; border-left:1px solid #ffffff24; background:linear-gradient(90deg,#ffffff0d 1px,transparent 1px) repeat-x left bottom; pointer-events:none; padding-left:4px; background-origin:border-box }
+.piano-ruler span { background-image:linear-gradient(90deg,#ffffff3d 1px,transparent 1px) }
+.piano-ruler i { position:absolute; bottom:0; transform:translateX(-50%); border:6px solid transparent; border-top:8px solid #e7edf5; border-bottom:0 }
+.piano-key { display:flex; align-items:center; justify-content:flex-end; padding-right:4px; position:relative; background:linear-gradient(90deg,#b4b8bd,#e3e6ea 65%,#fafafa); border-bottom:1px solid #7b8085; cursor:pointer }
+.piano-key.black::before { content:''; position:absolute; inset:0 33% 1px 0; border:1px solid #101215; border-radius:0 3px 3px 0; background:linear-gradient(#484d53,#171a1e 55%); box-shadow:0 1px 2px #0008 }
+.piano-key:hover,.piano-key.lit,.piano-key:active { background:#89c4ff }
+.piano-key.black:is(:active,.lit)::before { background:#317ac6 }
+.midi-note { box-shadow:inset 0 1px #ffffff38,0 1px 2px #0006 }
+.midi-note:hover { filter:brightness(1.25) }
+.midi-note span { font:600 9px/10px system-ui; color:#081119; white-space:nowrap; pointer-events:none }
+.strip-name { height:29px; border-top:4px solid currentColor; font-size:12px; line-height:25px; padding:0 8px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:650 }
+.strip-keys { display:flex; padding:0 8px 3px; align-items:center; gap:5px; height:23px }
+.strip-patch { scrollbar-width:thin; scrollbar-color:#65707c transparent; overscroll-behavior:contain }
+.strip-patch .insert-slot button { height:20px }
+.strip-patch .channel-slots { gap:3px }
+.strip-patch .send-slot { padding:2px 2px 2px 4px }
+.strip-patch .send-slot output { font-size:9px }
+.fader-bank,.fader-values,.strip-pan { display:flex; justify-content:center; align-items:center; color:#dfe5ec; font-size:11px }
+.fader-bank { gap:4px; padding:5px 3px; background:#0002; border-top:1px solid #191d22 }
+.fader-values { height:19px; justify-content:space-around; padding:0 5px }
+.strip-pan { background:#1d242c; height:58px }
+.strip-destination { background:#363e49; color:#c7ced7; font-size:10px; line-height:18px; text-align:center; padding:0 7px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.master-strip { position:sticky; right:0; z-index:2; margin-left:auto; background:#35404c; box-shadow:-4px 0 12px #0004 }
+.aux-strip .strip-name { color:#63d3c1 }
+.aux-strip .strip-patch b { color:#a9ede4; padding:4px; background:#225852; border-radius:4px }
+.aux-strip label { display:grid; gap:4px; margin-top:5px }
+.aux-strip input { width:100% }
+.mix-summary .fx-parameters { padding:10px 6px; gap:10px }
+.floating-mixer .editor-caption button[aria-pressed=true] { background:#424d5b }
+.studio-shade { position:absolute; inset:0; z-index:59 }
+.welcome-workflows { display:grid; grid-template-columns:auto 1fr; gap:12px 18px; padding:16px 14px; border-radius:8px; background:var(--bg-panel); color:var(--text-secondary); font-size:12px; line-height:1.6 }
+.welcome-workflows b { color:var(--text-primary) }
+.track-header.miniature>div:nth-child(3) { display:none!important }
+.track-header.miniature>div:nth-child(2) { height:100% }
+select.strip-destination { width:100%; height:18px; border:none; border-radius:0; cursor:pointer }
+/* Session player: shape the MIDI phrase before committing it to the track. */
+.tool-window.player-window { max-width:1140px; max-height:660px; margin:auto }
+.session-player { color:#ccd1db; background:#262930; border:1px solid #373c44; border-radius:7px; display:grid; gap:14px; padding:16px; font:12px/1.4 -apple-system,system-ui,sans-serif }
+.session-row,.session-row label { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.session-row :is(button,select,input) { font:inherit; height:29px; background:#373c45; border:1px solid #454a54; border-radius:5px; color:#edf0f7; padding:2px 10px; min-width:0 }
+.session-row input[type=number] { width:64px; padding-right:2px }
+.session-row :is(button,select) { cursor:pointer }
+.session-row button:hover { background:#464c57 }
+.session-row button:disabled { opacity:.45; cursor:default }
+.session-row button[aria-pressed=true] { background:#533e7b; border-color:#815eae; color:#f5efff }
+.session-row button.apply-part { background:#286fc2; padding:0 18px; border-color:#418ada; color:white; font-weight:600 }
+.session-row button.apply-part:hover { background:#3484de }
+.performance-desk { display:grid; grid-template-columns:36% minmax(0,1fr); gap:24px; padding:15px; background:#1e2026; border:1px solid #121419; border-radius:8px }
+.performance-pad { position:relative; border:1px solid #514363; border-radius:6px; background:linear-gradient(#b795f018 1px,transparent 1px),linear-gradient(90deg,#b795f018 1px,transparent 1px),radial-gradient(ellipse at center,#46365f,#211e2b); background-size:10% 10%,10% 10%,100% 100%; cursor:crosshair; touch-action:none; user-select:none; margin:4px; min-height:210px; box-shadow:inset 0 1px 14px #110a2255 }
+.performance-pad span { position:absolute; color:#d0bcf2; font-size:11px; pointer-events:none }
+.performance-pad span:first-child,.performance-pad span:nth-child(4) { left:50%; transform:translateX(-50%) }
+.performance-pad span:first-child { top:9px }
+.performance-pad span:nth-child(4) { bottom:9px }
+.performance-pad span:nth-child(2),.performance-pad span:nth-child(3) { top:50%; transform:translateY(-50%) }
+.performance-pad span:nth-child(2) { left:10px }
+.performance-pad span:nth-child(3) { right:10px }
+.performance-pad i { position:absolute; width:24px; height:24px; border-radius:100%; background:#c5a4ff; border:2px solid #eadbff; transform:translate(-50%,-50%); box-shadow:0 1px 6px #08051499,0 0 0 6px #bd93ff28,0 0 35px 8px #c084fc55; pointer-events:none }
+.performance-params { display:grid; gap:7px; min-width:0 }
+.performance-params>.session-row:first-child { justify-content:space-between; color:#c1acd9 }
+.performance-params>label { display:grid; align-items:center; grid-template-columns:65px minmax(60px,1fr) 44px; gap:12px }
+.performance-params input[type=range] { padding:0; width:100%; height:16px; accent-color:#c0a0f7; cursor:ew-resize }
+.performance-params output { text-align:right; color:#cabeeb; font-variant-numeric:tabular-nums }
+.chord-strip { display:flex; flex:1; gap:4px; overflow:auto; min-width:120px }
+.chord-strip span { background:#191a21; color:#d2bbf5; padding:5px 10px; font:12px ui-monospace,monospace; border-radius:4px }
+.typed-chords { width:195px; background:#14161a!important }
+.session-extras { padding-top:12px; border-top:1px solid #424550 }
+.session-extras button:first-child { color:#d1b1ff }
+.ai-chat-sidebar[hidden] { display:none }
+@media (max-width:1199px) {
+  .piano-tools.compact { gap:4px!important }
+  .piano-tools.compact button { padding-inline:6px!important }
+  .piano-tools.compact>span[title] { gap:1px!important }
+}
+
+.piano-source { display:flex; flex:1; gap:7px; min-width:0 }
+.piano-source select { max-width:32%; min-width:0; font-size:11px; padding:1px 5px; height:21px; border:1px solid #0003; background:var(--bg-panel); color:var(--text-secondary); cursor:pointer; text-overflow:ellipsis }
+.piano-source option { color:var(--text-primary) }

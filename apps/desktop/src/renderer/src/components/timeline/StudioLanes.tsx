@@ -22,6 +22,8 @@ import { tr, trf } from '../../i18n/tr'
 import { askText } from '../common/AskText'
 import { useSoundPack } from '../../lib/useSoundPack'
 import { PACK_INSTRUMENTS, packOf } from '../../audio/soundbank'
+import { isInsertPlugin } from '../../lib/pluginList'
+import { PluginPicker } from '../common/PluginPicker'
 const PACK_NAMES: Record<string, string> = { salamander: 'Salamander', vsco: 'VSCO-2', musescore: 'MuseScore', generaluser: 'GeneralUser' }
 
 const small: React.CSSProperties = { fontSize: 10, padding: '1px 6px' }
@@ -195,6 +197,10 @@ export { valueAt }
 
 // ── effects in a track (inserts) ─────────────────────────────────────────────
 
+function pluginSlot(p: PluginInfo): InsertFx {
+  return { id: nanoid(), type: 'vst', on: true, p: {}, vst: { pluginId: p.id, name: p.name, vendor: p.vendor, format: p.format, xml: p.xml, arch: p.arch } }
+}
+
 const FX_TYPES: InsertType[] = ['eq', 'compressor', 'delay', 'reverb', 'filter', 'dyneq', 'saturation', 'stereo', 'limiter']
 
 // "+ Effect…": a built-in effect or one of the ticked VST plugins (effects lane and channel tab)
@@ -202,40 +208,28 @@ export function FxAddSelect({ track, style, onSet }: { track: Track; style?: Rea
   const updateTrack = onSet ? (_: string, patch: { fx: InsertFx[] }): void => onSet(patch.fx) : useProjectStore.getState().updateTrack
   const all = usePluginsStore((s) => s.plugins)
   const off = usePluginsStore((s) => s.off)
-  const plugins = all.filter((p) => !isInstrumentLike(p) && !off.includes(p.id))
-  // on a MIDI track the VST instruments are offered here too: picking one makes it the track's instrument
-  const instruments = track.type === 'midi' && !onSet ? all.filter((p) => isInstrumentLike(p) && !off.includes(p.id)) : []
+  const canAddInstrument = track.type === 'midi' && !onSet
+  const { plugins, instruments } = React.useMemo(() => {
+    const disabled = new Set(off)
+    const available = all.filter((p) => !disabled.has(p.id) && isInsertPlugin(p))
+    return {
+      plugins: available.filter((p) => !isInstrumentLike(p)),
+      instruments: canAddInstrument ? available.filter(isInstrumentLike) : undefined
+    }
+  }, [all, off, canAddInstrument])
   const loadedList = usePluginsStore((s) => s.loaded)
   useEffect(() => { if (!loadedList) void usePluginsStore.getState().load() }, [loadedList])
   const add = (type: InsertType): void =>
     updateTrack(track.id, { fx: [...(track.fx ?? []), { id: nanoid(), type, on: true, p: insertDefaults(type) }] })
-  const addPlugin = (id: string): void => {
-    const p = plugins.find((x) => x.id === id)
-    if (!p) return
-    const fx: InsertFx = { id: nanoid(), type: 'vst', on: true, p: {}, vst: { pluginId: p.id, name: p.name, vendor: p.vendor, format: p.format, xml: p.xml, arch: p.arch } }
+  const addPlugin = (p: PluginInfo): void => {
+    const fx = pluginSlot(p)
     updateTrack(track.id, { fx: [...(track.fx ?? []), fx] })
     void openPlugin(fx, track.name)                    // the plugin window opens right away
   }
   return (
-    <select value="" style={{ fontSize: 10, ...style }} title={tr('Add an effect to this track: a built-in effect or one of your VST plugins')}
-      onChange={(e) => {
-        const v = e.target.value
-        if (v.startsWith('inst:')) { const p = instruments.find((x) => x.id === v.slice(5)); if (p) setInstrument(track, p) }
-        else if (v.startsWith('vst:')) addPlugin(v.slice(4)); else if (v) add(v as InsertType)
-        e.target.value = ''; e.target.blur()
-      }}>
-      <option value="">{tr('+ Effect…')}</option>
-      {instruments.length > 0 && <optgroup label={tr('VST instruments (play the notes of this track)')}>
-        {instruments.map((p) => <option key={p.id} value={`inst:${p.id}`}>{p.name}{p.vendor ? ` (${p.vendor})` : ''} · {p.format}{p.arch === 'x86' ? ' · 32-bit' : ''}</option>)}
-      </optgroup>}
-      <optgroup label={tr('Built in')}>
-        {FX_TYPES.map((t) => <option key={t} value={t}>{tr(INSERT_LABEL[t])}</option>)}
-      </optgroup>
-      <optgroup label={tr('VST plugins')}>
-        {plugins.map((p) => <option key={p.id} value={`vst:${p.id}`}>{p.name}{p.vendor ? ` (${p.vendor})` : ''} · {p.format}{p.arch === 'x86' ? ' · 32-bit' : ''}</option>)}
-        {!plugins.length && <option value="" disabled>{tr('None yet: Settings → Plugins')}</option>}
-      </optgroup>
-    </select>
+    <PluginPicker label={tr('+ Effect…')} style={style} plugins={plugins} instruments={instruments}
+      builtIn={FX_TYPES.map((type) => ({ id: type, name: tr(INSERT_LABEL[type]), choose: () => add(type) }))}
+      onPlugin={addPlugin} onInstrument={(plugin) => setInstrument(track, plugin)} />
   )
 }
 
@@ -265,23 +259,24 @@ export function useAutomatedP(track: Track, fx: InsertFx): Record<string, number
   return p
 }
 
-function FxParams({ track, fx, set }: { track: Track; fx: InsertFx; set: (patch: Partial<InsertFx>) => void }): React.ReactElement {
+export function FxParams({ track, fx, set }: { track: Track; fx: InsertFx; set: (patch: Partial<InsertFx>) => void }): React.ReactElement {
   const shown = useAutomatedP(track, fx)
   return (
     <>
       {INSERT_PARAMS[fx.type].map((d) => {
+        const automated = !!track.automation?.[`fx:${fx.id}:${d.key}` as AutoParam]?.length
         const v = shown[d.key] ?? d.def
         const label = d.step && d.step < 1 ? Number(v.toFixed(Math.min(3, String(d.step).split('.')[1]?.length ?? 0))) : v
         return d.key === 'mode' ? (
           <label key={d.key} style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <select value={v >= 0.5 ? '1' : '0'} style={{ fontSize: 10 }} onChange={(e) => set({ p: { ...fx.p, mode: Number(e.target.value) } })}>
+            <select disabled={automated} value={v >= 0.5 ? '1' : '0'} style={{ fontSize: 10 }} onChange={(e) => set({ p: { ...fx.p, mode: Number(e.target.value) } })}>
               <option value="0">{tr('Low-pass')}</option><option value="1">{tr('High-pass')}</option>
             </select>
           </label>
         ) : (
           <label key={d.key} title={`${d.label}: ${label}${d.unit ? ' ' + d.unit : ''} (double-click: default)`} style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             {tr(d.label)}
-            <input type="range" min={d.min} max={d.max} step={d.step} value={v} style={{ width: 56 }}
+            <input type="range" disabled={automated} min={d.min} max={d.max} step={d.step} value={v} style={{ width: 56 }}
               onChange={(e) => set({ p: { ...fx.p, [d.key]: Number(e.target.value) } })}
               onDoubleClick={() => set({ p: { ...fx.p, [d.key]: d.def } })} />
             <span style={{ minWidth: 30 }}>{d.key === 'mix' || d.key === 'feedback' ? `${Math.round(v * 100)}%` : `${label}${d.unit && d.unit !== 'beats' ? d.unit : ''}`}</span>
@@ -455,25 +450,27 @@ function VstControls({ fx, track }: { fx: InsertFx; track: Track }): React.React
 }
 
 // the instrument of a MIDI track: the built-in synth, or one of the VST instruments found in Settings → Plugins
-export function InstrumentSelect({ track, style }: { track: Track; style?: React.CSSProperties }): React.ReactElement {
+export function InstrumentSelect({ track, style, onChange }: { track: Track; onChange?: (patch: Partial<Track>) => void; style?: React.CSSProperties }): React.ReactElement {
   const all = usePluginsStore((s) => s.plugins)
   const off = usePluginsStore((s) => s.off)
-  const plugins = all.filter((p) => isInstrumentLike(p) && !off.includes(p.id))
-  const switchedOff = all.filter((p) => isInstrumentLike(p) && off.includes(p.id))
-  // any other plugin can be tried as an instrument too (in case it does not say what it is)
-  const others = all.filter((p) => !isInstrumentLike(p) && !off.includes(p.id))
-  const updateTrack = useProjectStore((s) => s.updateTrack)
+  const inserts = all.filter(isInsertPlugin)
+  const plugins = inserts.filter((p) => isInstrumentLike(p) && !off.includes(p.id))
+  const switchedOff = inserts.filter((p) => isInstrumentLike(p) && off.includes(p.id))
+  // A plugin with incomplete metadata can still be tried as an instrument.
+  const others = inserts.filter((p) => !isInstrumentLike(p) && !off.includes(p.id))
+  const updateTrack = onChange ? (_: string, patch: Partial<Track>) => onChange(patch) : useProjectStore.getState().updateTrack
   const cur = track.instrument?.vst?.pluginId ?? ''
   const pack = useSoundPack()
   return (
-    <select value={cur || (pack && track.program !== undefined ? `gm:${track.program}` : `builtin:${track.sound ?? ''}`)} style={style} title={tr('What plays the notes of this track')} onChange={(e) => {
+    <select className="instrument-select" value={cur || (pack && track.program !== undefined ? `gm:${track.program}` : `builtin:${track.sound ?? ''}`)} style={style} title={tr('What plays the notes of this track')} onChange={(e) => {
       const v = e.target.value
       e.target.blur()
       if (v.startsWith('gm:')) { updateTrack(track.id, { instrument: undefined, program: Number(v.slice(3)) }); return }
       if (v.startsWith('builtin:')) { updateTrack(track.id, { instrument: undefined, program: undefined, sound: (v.slice(8) || undefined) as Track['sound'] }); return }
       const p = [...plugins, ...others].find((x) => x.id === v)
       if (!p) { updateTrack(track.id, { instrument: undefined }); return }
-      setInstrument(track, p)
+      if (onChange) onChange({ instrument: pluginSlot(p) })
+      else setInstrument(track, p)
     }}>
       {pack && PACK_INSTRUMENTS.map((g) => (
         <optgroup key={g.group} label={`${tr('Sound pack')}: ${tr(g.group)}`}>
@@ -501,7 +498,7 @@ export function InstrumentSelect({ track, style }: { track: Track; style?: React
 
 /** make a VST plugin the instrument of a MIDI track and open its window */
 export function setInstrument(track: Track, p: PluginInfo): void {
-  const fx: InsertFx = { id: nanoid(), type: 'vst', on: true, p: {}, vst: { pluginId: p.id, name: p.name, vendor: p.vendor, format: p.format, xml: p.xml, arch: p.arch } }
+  const fx = pluginSlot(p)
   useProjectStore.getState().updateTrack(track.id, { instrument: fx })
   void openPlugin(fx, track.name).then(() => {
     const t = useProjectStore.getState().project.tracks.find((x) => x.id === track.id)
@@ -595,7 +592,7 @@ export function TakeHeader({ track, lane }: { track: Track; lane: TakeLane }): R
 export function ReturnRow({ r }: { r: ReturnTrack }): React.ReactElement {
   const { updateReturn, removeReturn } = useProjectStore.getState()
   return (
-    <div style={{ display: 'flex', height: RETURN_HEIGHT }}>
+    <div className="return-row" style={{ display: 'flex', height: RETURN_HEIGHT }}>
       <div style={{ width: HEADER_WIDTH, flexShrink: 0, position: 'sticky', left: 0, zIndex: 4, boxSizing: 'border-box', borderBottom: '1px solid var(--border)', borderRight: '1px solid var(--border)', borderLeft: '3px solid #0ea5e9', background: 'var(--bg-secondary)', padding: '4px 8px', display: 'flex', flexDirection: 'column', gap: 3 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           <input defaultValue={r.name} key={r.name} onBlur={(e) => updateReturn(r.id, { name: e.target.value.trim() || r.name })} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}

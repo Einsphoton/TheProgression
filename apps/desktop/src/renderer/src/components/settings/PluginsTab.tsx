@@ -1,10 +1,11 @@
 import { isInstrumentLike } from '../../audio/vst/host'
 import React, { useEffect, useState } from 'react'
 import { usePluginsStore, DEFAULT_FOLDERS } from '../../stores/plugins.store'
+import { isInsertPlugin } from '../../lib/pluginList'
 import { tr, trf } from '../../i18n/tr'
 import { FREE_PLUGINS, type FreeKind, type FreePluginInfo } from '../../lib/freeCatalog'
 
-// Settings → Plugins: where VST plugins are searched, the search, and which plugins appear in the app.
+// Settings → Plugins: search locations, diagnostics and visibility in the insert picker.
 const muted: React.CSSProperties = { fontSize: 11, color: 'var(--text-muted)' }
 const box: React.CSSProperties = { background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: 8, padding: 12 }
 
@@ -92,16 +93,18 @@ export function PluginsTab(): React.ReactElement {
 
   const shown = s.plugins.filter((p) => !filter || `${p.name} ${p.vendor} ${p.format}`.toLowerCase().includes(filter.toLowerCase()))
   const pick = async (): Promise<void> => {
-    const f = await window.api?.dialog?.pickFolder?.(tr('Choose a folder with VST plugins'))
+    const f = await window.api?.dialog?.pickFolder?.(tr('Choose a plugin folder'))
     if (typeof f === 'string' && f) s.addFolder(f)
   }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 900 }}>
       <div>
-        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>{tr('VST plugins')}</div>
+        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>{tr('Plugins')}</div>
         <div style={muted}>
-          {tr('Your VST3 and VST2 effects can be used in the Studio (effects of a track: “+ Effect…”). 64-bit and 32-bit plugins work; a 32-bit plugin runs in its own 32-bit plugin host.')}
+          {tr(s.defaultFolders.some((path) => path.endsWith('/Components'))
+            ? 'On Apple silicon, Studio inserts support native VST3 and Audio Units (AUv2). Audio Units are discovered from macOS registrations.'
+            : 'Add installed effects from a track’s + Effect… menu. Available formats depend on the plugin host included with this build.')}
         </div>
       </div>
 
@@ -134,7 +137,7 @@ export function PluginsTab(): React.ReactElement {
         {s.scanning && (
           <span style={muted}>
             {s.scanning.total > 0 ? trf('{done} of {total}', { done: s.scanning.done, total: s.scanning.total }) : tr('Looking for plugin files…')}
-            {s.scanning.file ? ` · ${s.scanning.file.split(/[\\/]/).pop()}` : ''}
+            {s.scanning.file ? ` · ${tr(s.scanning.file.split(/[\\/]/).pop() ?? '')}` : ''}
           </span>
         )}
         {!s.scanning && s.scannedAt > 0 && (
@@ -142,7 +145,7 @@ export function PluginsTab(): React.ReactElement {
         )}
         {s.error && <span style={{ fontSize: 12, color: 'var(--red)' }}>{s.error}</span>}
       </div>
-      <div style={muted}>{tr('Each plugin is checked on its own: one that crashes while being checked is skipped and listed below, the app keeps running. New plugins: press Search for plugins again.')}</div>
+      <div style={muted}>{tr('Plugin scans run in separate processes. Search again after installing new plugins.')}</div>
 
       {s.plugins.length > 0 && (
         <div style={box}>
@@ -161,10 +164,10 @@ export function PluginsTab(): React.ReactElement {
             <tbody>
               {shown.map((p) => (
                 <tr key={p.id} style={{ borderTop: '1px solid var(--border)' }} title={p.file}>
-                  <td><input type="checkbox" checked={!s.off.includes(p.id)} onChange={(e) => s.setOn(p.id, e.target.checked)} /></td>
+                  <td>{isInsertPlugin(p) && <input type="checkbox" aria-label={p.name} checked={!s.off.includes(p.id)} onChange={(e) => s.setOn(p.id, e.target.checked)} />}</td>
                   <td style={{ padding: '4px 0', color: 'var(--text-primary)' }}>{p.name}</td>
                   <td>{p.vendor || '–'}</td>
-                  <td>{isInstrumentLike(p) ? tr('Instrument') : tr('Effect')}</td>
+                  <td>{!isInsertPlugin(p) ? tr('ARA only') : isInstrumentLike(p) ? tr('Instrument') : tr('Effect')}</td>
                   <td>{p.format}</td>
                   <td>{p.arch === 'x86' ? '32' : '64'}</td>
                 </tr>
@@ -184,7 +187,7 @@ export function PluginsTab(): React.ReactElement {
           </button>
           {showFailed && s.failed.map((f) => (
             <div key={f.file} style={{ fontSize: 11, marginTop: 4 }}>
-              <span style={{ fontFamily: 'monospace' }}>{f.file}</span> <span style={muted}>({f.format}): {tr(f.reason)}</span>
+              <span style={{ fontFamily: 'monospace' }}>{f.file === 'macOS Audio Unit registry' ? tr(f.file) : f.file}</span> <span style={muted}>({f.format}): {tr(f.reason)}</span>
             </div>
           ))}
         </div>

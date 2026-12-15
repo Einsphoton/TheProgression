@@ -30,7 +30,7 @@ interface ProjectState {
   addMarker: (beat: number, end?: number) => string
   updateMarker: (id: string, patch: Partial<Marker>) => void
   removeMarker: (id: string) => void
-  addReturn: (effect: ReturnTrack['effect']) => void
+  addReturn: (effect: ReturnTrack['effect'], sourceId?: string, name?: string) => void
   updateReturn: (id: string, patch: Partial<ReturnTrack>) => void
   removeReturn: (id: string) => void
   setSend: (trackId: string, returnId: string, level: number) => void
@@ -80,8 +80,8 @@ const defaultProject = (): Project => ({
 const TRACK_COLORS: Record<Track['type'], string> = {
   vocal: '#7c3aed',
   instrument: '#2563eb',
-  audio: '#059669',
-  midi: '#d97706',
+  audio: '#4299ed',
+  midi: '#50bf86',
   group: '#64748b'
 }
 
@@ -145,12 +145,15 @@ export const useProjectStore = create<ProjectState>()(
     updateMarker: (id, patch) =>
       set((s) => ({ project: { ...s.project, markers: (s.project.markers ?? []).map((m) => (m.id === id ? { ...m, ...patch } : m)).sort((a, b) => a.beat - b.beat) } })),
     removeMarker: (id) => set((s) => ({ project: { ...s.project, markers: (s.project.markers ?? []).filter((m) => m.id !== id) } })),
-    addReturn: (effect) =>
+    addReturn: (effect, sourceId, name) =>
       set((s) => {
         const returns = s.project.returns ?? []
-        const letter = String.fromCharCode(65 + returns.length)
-        const r: ReturnTrack = { id: nanoid(), name: `${letter} ${effect === 'reverb' ? 'Reverb' : 'Delay'}`, effect, volume: 0.8, muted: false, pan: 0, ...RETURN_DEFAULTS[effect] }
-        return { project: { ...s.project, returns: [...returns, r] } }
+        let bus = 1
+        while (returns.some(r => r.name.startsWith(`Bus ${bus} ·`))) bus++
+        const r: ReturnTrack = { id: nanoid(), name: name || `Bus ${bus} · ${effect === 'reverb' ? 'Reverb' : 'Delay'}`, effect, volume: 0.8, muted: false, pan: 0, ...RETURN_DEFAULTS[effect] }
+        const tracks = sourceId ? s.project.tracks.map(t => t.id === sourceId
+          ? { ...t, sends: { ...t.sends, [r.id]: 0.25 } } : t) : s.project.tracks
+        return { project: { ...s.project, tracks, returns: [...returns, r] } }
       }),
     updateReturn: (id, patch) =>
       set((s) => ({ project: { ...s.project, returns: (s.project.returns ?? []).map((r) => (r.id === id ? { ...r, ...patch } : r)) } })),
@@ -282,7 +285,7 @@ export const useProjectStore = create<ProjectState>()(
             t.id === trackId ? { ...t, clips: t.clips.flatMap((c) => (c.id === clipId ? [left, right] : [c])) } : t
           )
         },
-        selectedClipId: right.id
+        selectedClipId: right.id, selectedClipIds: [right.id], selectedNoteIds: []
       })
       return true
     },
@@ -298,7 +301,7 @@ export const useProjectStore = create<ProjectState>()(
         }
         return {
           project: { ...s.project, tracks: s.project.tracks.map((t) => (t.id === trackId ? { ...t, clips: [...t.clips, copy] } : t)) },
-          selectedClipId: copy.id
+          selectedClipId: copy.id, selectedClipIds: [copy.id], selectedNoteIds: []
         }
       }),
     updateProject: (patch) =>

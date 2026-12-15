@@ -1,6 +1,6 @@
 // AMS Plugin Host. Started by AI Music Studio only while a plugin is in use.
 //   ams-plugin-host                          server: prints "AMS_PLUGIN_HOST_PORT <port>"; token in AMS_HOST_TOKEN
-//   ams-plugin-host --scan-one <format> <file>   describes the plugins in one file (used by the search)
+//   ams-plugin-host --scan-one <format> <file> [result.json]   describes the plugins in one file (used by the search)
 // The server quits when its standard input closes (the app is gone), so no host is left running.
 #include "PluginHost.h"
 #include <iostream>
@@ -34,7 +34,7 @@ public:
         auto args = juce::JUCEApplicationBase::getCommandLineParameterArray();
         if (args.size() >= 3 && args[0] == "--scan-one")
         {
-            int code = PluginHost::scanOne (args[1], args[2]);
+            int code = PluginHost::scanOne (args[1], args[2], args[3]);
             std::cout.flush();
             setApplicationReturnValue (code);
             quit();

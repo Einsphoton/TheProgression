@@ -350,7 +350,7 @@ export function AudioToMidi(): React.ReactElement {
               </div>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                 <button className="btn btn-primary" onClick={toStudio} disabled={!Object.values(pick).some(Boolean) && !chordTrack}>{trf('Put {n} tracks into the Studio', { n: res.parts.filter((p) => pick[p.stem]).length + (chordTrack ? 1 : 0) })}</button>
-                {notice && <><span style={{ ...hint, color: 'var(--green)' }}>{notice}</span><button className="btn btn-ghost" onClick={() => useUIStore.getState().setActiveView('timeline')}>{tr('Open the Studio')}</button></>}
+                {notice && <><span style={{ ...hint, color: 'var(--green)' }}>{notice}</span><button className="btn btn-ghost" onClick={() => useUIStore.setState({ transcriptionOpen: false })}>{tr('Open the Studio')}</button></>}
               </div>
             </div>
           </>

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useUIStore } from '../stores/ui.store'
 import { GRID_OPTIONS, gridOf } from './grid'
 import { QUANTIZE_DIALOG_EVENT, defaultGridId, loadOptions, openQuantizeDialog, quantizeSelection, saveOptions, type QuantizeOptions } from './quantize'
+import { Icon } from '../components/layout/StudioIcon'
 import { tr } from '../i18n/tr'
 
 // Grid size, snap switch and quantize: shown in the timeline and in the piano roll.
@@ -93,7 +94,7 @@ export function SnapButton(): React.ReactElement {
         style={{ fontSize: 11, padding: '3px 10px', ...(snap && gridOf(grid).beats > 0 ? {} : { color: '#111', background: '#fbbf24', borderColor: '#f59e0b', fontWeight: 700 }) }}
         onClick={toggleSnap} title={tr('Grid on: clips and notes snap to the grid; zoomed in far, only near a grid line (fine moves in between). Grid off: everything moves freely. (Ctrl+4; Alt while dragging: free once)')}
       >
-        🧲 {snap && gridOf(grid).beats > 0 ? tr('Grid on') : tr('Grid off')}
+        <Icon name="snap" size={13} /> {snap && gridOf(grid).beats > 0 ? tr('Grid on') : tr('Grid off')}
     </button>
   )
 }

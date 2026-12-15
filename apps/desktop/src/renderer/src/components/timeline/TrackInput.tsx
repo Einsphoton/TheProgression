@@ -17,7 +17,7 @@ try { navigator.mediaDevices?.addEventListener?.('devicechange', () => { void re
 
 const nameOf = (d: MediaDeviceInfo, i: number): string => d.label || `${tr('Input device')} ${i + 1}`
 
-export function TrackInput({ track }: { track: Track }): React.ReactElement {
+export function TrackInput({ track, onChange }: { track: Track; onChange?: (patch: Partial<Track>) => void }): React.ReactElement {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>(cache)
   useEffect(() => {
     watchers.add(setDevices)
@@ -35,7 +35,7 @@ export function TrackInput({ track }: { track: Track }): React.ReactElement {
   const label = (m: typeof REC_INPUTS[number]): string => m.label
   return (
     <select value={`${dev}|${mode}`} onClick={(e) => e.stopPropagation()} onFocus={() => void refresh()}
-      onChange={(e) => { const [d, m] = e.target.value.split('|'); update(track.id, { inputDevice: d || undefined, input: m as Track['input'] }) }}
+      onChange={(e) => { const [d, m] = e.target.value.split('|'); const patch = { inputDevice: d || undefined, input: m as Track['input'] }; if (onChange) onChange(patch); else update(track.id, patch) }}
       title={`${tr('Recording input')}: ${devName} · ${tr(REC_INPUTS.find((m) => m.id === mode)?.title ?? '')}`}
       style={{ fontSize: 9.5, padding: '0 2px', height: 17, maxWidth: 52, background: 'var(--bg-primary)', color: track.armed ? '#fca5a5' : 'var(--text-secondary)', border: `1px solid ${dev ? 'var(--accent)' : 'var(--border-mid)'}`, borderRadius: 3 }}>
       <optgroup label={`${tr('Settings → Audio')} (${settingsName})`}>

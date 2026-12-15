@@ -47,12 +47,12 @@ public:
     void onBinary (std::shared_ptr<WsConnection>, const juce::MemoryBlock&) override;
     void onClosed (std::shared_ptr<WsConnection>) override;
 
-    // run in a child process: describe the plugins in one file as JSON lines on stdout
-    static int scanOne (const juce::String& formatName, const juce::String& file);
+    // Run in a child process and write a JSON result, or print descriptions for standalone diagnostics.
+    static int scanOne (const juce::String& formatName, const juce::String& file, const juce::String& outputFile);
 
 private:
     juce::var handle (std::shared_ptr<WsConnection>, const juce::var& msg);   // on the message thread
-    void scan (std::shared_ptr<WsConnection>, int id, juce::StringArray paths, juce::StringArray known);
+    void scan (std::shared_ptr<WsConnection>, int id, juce::StringArray paths, juce::StringArray known, bool includeAudioUnits);
     std::shared_ptr<PluginInstance> find (int id);
 
     juce::String token;

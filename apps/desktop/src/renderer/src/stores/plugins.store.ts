@@ -73,11 +73,13 @@ export const usePluginsStore = create<PluginsState>()((set, get) => ({
       const usual = get().defaultFolders.length ? get().defaultFolders : DEFAULT_FOLDERS
       const paths = [...new Set([...usual, ...get().folders, ...(free ? [free] : [])])]
       const before = get().plugins
-      const raw = await host.call<{ plugins: unknown; failed: unknown }>('scan', { paths, known: [] }, 3600000)
+      const raw = await host.call<{ plugins: unknown; failed: unknown }>('scan', { paths, known: [], includeAudioUnits: true }, 3600000)
       const r = { plugins: cleanPlugins(raw?.plugins), failed: cleanFailed(raw?.failed) }
       // a plugin that worked before but failed this time (busy, slow to answer) keeps its place: it is not dropped
       const failedFiles = new Set(r.failed.map((f) => f.file))
-      const kept = before.filter((p) => failedFiles.has(p.file) && !r.plugins.some((q) => q.id === p.id))
+      const audioUnitsFailed = r.failed.some((f) => f.format === 'AU')
+      const foundIds = new Set(r.plugins.map((p) => p.id))
+      const kept = before.filter((p) => !foundIds.has(p.id) && (failedFiles.has(p.file) || (audioUnitsFailed && p.format === 'AU')))
       const plugins = [...r.plugins, ...kept].sort((a, b) => a.name.localeCompare(b.name))
       set({ plugins, failed: r.failed.filter((f) => !kept.some((p) => p.file === f.file)), scannedAt: Date.now() })
       persist(get())

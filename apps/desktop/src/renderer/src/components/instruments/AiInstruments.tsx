@@ -16,11 +16,11 @@ import { SoundPackCard } from '../common/SoundPackCard'
 import { importAudioFiles } from '../timeline/Timeline'
 import {
   BASS_STYLES, DRUM_STYLES, GUITAR_STYLES, bassist, chordName, detectChords, drummer, fillChords, guitarist, parseProgression,
-  type BandNote, type BassStyle, type Chord, type DrumStyle, type GuitarStyle,
+  type BandNote, type BassStyle, type Chord, type DrumStyle,
 } from '../../lib/band'
 import { GENRES, SECTION_LABEL, generateSong, type Mode } from '../../lib/songgen'
-import { Fader, G, LedDot, Meter, RollView, SkinKnob, VuMeter } from './gear'
-import type { Track } from '../../types'
+import { Fader, G, LedDot, Meter, RollView, SkinKnob } from './gear'
+import type { PlayerSettings, Track } from '../../types'
 import { tr, trf } from '../../i18n/tr'
 import { ActBtn, Desk, Ideas, MUSICIANS, RenderState, StageView, aiRender, previewFile, previewParts, useAceStatus, usePreviewKey, type MemberId, type PreviewPart } from './Stage'
 
@@ -248,82 +248,31 @@ function SongGenerator(): React.ReactElement {
   )
 }
 
-// ── Band: chord strip + drummer (dark synth with operator panels) + bass / guitar (light rack effects) ──
-
-function LabPanel({ title, children, color = '#a78bfa' }: { title: string; children: React.ReactNode; color?: string }): React.ReactElement {
-  return (
-    <div style={{ background: '#2a2c31', border: '1px solid #17181b', borderRadius: 5, flex: 1, minWidth: 140 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 8px', background: '#33363c', borderBottom: '1px solid #17181b', fontSize: 11, color: '#e5e7eb', fontFamily: G.font }}>
-        <span style={{ width: 8, height: 8, borderRadius: 2, background: color }} />{title}
-      </div>
-      <div style={{ padding: 6, display: 'flex', gap: 8, justifyContent: 'center', alignItems: 'flex-start', flexWrap: 'wrap' }}>{children}</div>
-    </div>
-  )
-}
-
-/** the drum pattern in green on black, like the sample editor of a synth */
-function GreenGrid({ notes }: { notes: BandNote[] }): React.ReactElement {
-  const rows: Array<[string, number[]]> = [['CR', [49, 51, 57, 53]], ['HH', [42, 44, 46, 70, 54]], ['PC', [37, 39, 56, 60, 61, 62, 63, 64, 75]], ['TM', [41, 43, 45, 47, 48, 50]], ['SN', [38, 40]], ['KK', [35, 36]]]
-  const steps = 32
-  return (
-    <div style={{ background: '#0b120d', border: '1px solid #000', borderRadius: 4, padding: '6px 8px', boxShadow: 'inset 0 2px 8px #000' }}>
-      {rows.map(([name, ps]) => {
-        const hits = new Map<number, number>()
-        for (const n of notes) if (ps.includes(n.pitch)) { const s = Math.round(n.startTime * 4); if (s >= 0 && s < steps) hits.set(s, Math.max(hits.get(s) ?? 0, n.velocity)) }
-        return (
-          <div key={name} style={{ display: 'flex', alignItems: 'center', gap: 2, height: 12, marginBottom: 2 }}>
-            <span style={{ width: 20, fontFamily: G.mono, fontSize: 8.5, color: '#4b7a56' }}>{name}</span>
-            {Array.from({ length: steps }, (_, s) => {
-              const v = hits.get(s)
-              return <span key={s} style={{ flex: 1, height: v ? `${40 + 60 * (v / 127)}%` : 2, alignSelf: 'flex-end', marginLeft: s % 4 === 0 && s ? 2 : 0, borderRadius: 1, background: v ? '#7ee787' : '#1a2a1e', boxShadow: v ? '0 0 4px #7ee787' : undefined }} />
-            })}
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
-/** a light rack effect with a coloured edge and a dark block on the right (logo, screen, output) */
-function RackUnit({ edge, logo, sub, children, side, onAdd, addLabel }: { edge: string; logo: string; sub: string; children: React.ReactNode; side: React.ReactNode; onAdd: () => void; addLabel: string }): React.ReactElement {
-  return (
-    <div style={{ display: 'flex', borderRadius: 8, overflow: 'hidden', border: '1px solid #8c939c', boxShadow: '0 8px 18px rgba(0,0,0,0.45)', minWidth: 0 }}>
-      <div style={{ width: 8, background: edge }} />
-      <div style={{ flex: 1, background: 'linear-gradient(180deg, #e7e8ea, #cfd1d5)', padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>{children}</div>
-      <div style={{ width: 168, background: 'linear-gradient(180deg, #45484e, #313338)', padding: 8, display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center', borderLeft: '1px solid #222' }}>
-        <div style={{ alignSelf: 'stretch', textAlign: 'right' }}>
-          <div style={{ fontFamily: G.font, fontSize: 18, fontWeight: 800, letterSpacing: '0.04em', color: '#f3f4f6', lineHeight: 1 }}>{logo}</div>
-          <div style={{ fontFamily: G.font, fontSize: 9, letterSpacing: '0.2em', color: edge, textTransform: 'uppercase' }}>{sub}</div>
-        </div>
-        {side}
-        <Btn look="epic" color={edge} onClick={onAdd}>{addLabel}</Btn>
-      </div>
-    </div>
-  )
-}
-
-const lightLabel: React.CSSProperties = { fontFamily: G.font, fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#2d3138' }
-
+// Session players share the same region, chord and performance controls.
 type BandMember = 'drums' | 'bass' | 'guitar'
 const rnd = <T,>(a: readonly T[]): T => a[Math.floor(Math.random() * a.length)]
 const r2 = (lo: number, hi: number): number => Math.round((lo + Math.random() * (hi - lo)) * 100) / 100
 
-function Band({ only }: { only: BandMember }): React.ReactElement {
+function Band({ only, preset }: { only: BandMember; preset: string }): React.ReactElement {
   const project = useProjectStore((s) => s.project)
   const bpb = project.timeSignature?.[0] || 4
-  const midiTracks = project.tracks.filter((t) => t.type === 'midi' && !isDrums(t) && notesOf(t).length)
-  const [source, setSource] = useState<'song' | 'typed'>(midiTracks.length ? 'song' : 'typed')
-  const [typed, setTyped] = useState('Am F C G')
-  const [startBar, setStartBar] = useState(1)
-  const [bars, setBars] = useState(8)
-  const [perChord, setPerChord] = useState(4)
-  const [drum, setDrum] = useState<{ style: DrumStyle; intensity: number; fills: 0 | 4 | 8; humanize: number; swing: number }>({ style: 'rock', intensity: 0.5, fills: 4, humanize: 0.3, swing: 0 })
-  const [bass, setBass] = useState<{ style: BassStyle; intensity: number; humanize: number }>({ style: 'eighths', intensity: 0.5, humanize: 0.2 })
-  const [gtr, setGtr] = useState<{ style: GuitarStyle; intensity: number; humanize: number; distorted: boolean }>({ style: 'strum', intensity: 0.5, humanize: 0.25, distorted: false })
-  const [seed, setSeed] = useState(1)
+  const target = project.tracks.find(t => t.id === preset && t.type === 'midi')
+  const selected = useProjectStore(s => s.selectedClipId)
+  const region = target?.clips.find(c => c.id === selected && c.performance) ?? target?.clips.find(c => c.performance)
+  const settings = region?.performance
+  const midiTracks = project.tracks.filter((t) => t.id !== preset && t.type === 'midi' && !isDrums(t) && notesOf(t).length)
+  const [source, setSource] = useState<'song' | 'typed'>(settings?.source ?? (midiTracks.length ? 'song' : 'typed'))
+  const [typed, setTyped] = useState(settings?.typed ?? 'Am F C G')
+  const [startBar, setStartBar] = useState(region ? Math.floor(region.startTime / bpb) + 1 : 1)
+  const [bars, setBars] = useState(settings?.bars ?? 8)
+  const [perChord, setPerChord] = useState(settings?.perChord ?? bpb)
+  const [drum, setDrum] = useState<PlayerSettings['drum']>(settings?.drum ?? { style: 'rock', intensity: 0.5, fills: 4, humanize: 0.3, swing: 0 })
+  const [bass, setBass] = useState<PlayerSettings['bass']>(settings?.bass ?? { style: 'eighths', intensity: 0.5, humanize: 0.2 })
+  const [gtr, setGtr] = useState<PlayerSettings['gtr']>(settings?.gtr ?? { style: 'strum', intensity: 0.5, humanize: 0.25, distorted: false })
+  const [seed, setSeed] = useState(settings?.seed ?? 1)
   const [notice, setNotice] = useState<string | null>(null)
   const src = source === 'song' && !midiTracks.length ? 'typed' : source
-  const startBeat = (startBar - 1) * bpb
+  const startBeat = region && startBar === Math.floor(region.startTime / bpb) + 1 ? region.startTime : (startBar - 1) * bpb
   const beats = bars * bpb
   const chords: Chord[] = useMemo(() => {
     if (src === 'typed') return fillChords(parseProgression(typed, bpb, perChord).chords, beats)
@@ -334,16 +283,25 @@ function Band({ only }: { only: BandMember }): React.ReactElement {
   const drumNotes = useMemo(() => drummer({ ...opts, style: drum.style, intensity: drum.intensity, fills: drum.fills, humanize: drum.humanize, swing: drum.swing }), [bars, bpb, seed, drum])  // eslint-disable-line react-hooks/exhaustive-deps
   const bassNotes = useMemo(() => (chords.length ? bassist({ ...opts, style: bass.style, intensity: bass.intensity, chords, humanize: bass.humanize, swing: drum.swing }) : []), [bars, bpb, seed, bass, chords, drum.swing])  // eslint-disable-line react-hooks/exhaustive-deps
   const gtrNotes = useMemo(() => (chords.length ? guitarist({ ...opts, style: gtr.style, intensity: gtr.intensity, chords, humanize: gtr.humanize, swing: drum.swing }) : []), [bars, bpb, seed, gtr, chords, drum.swing])  // eslint-disable-line react-hooks/exhaustive-deps
-  const addDrums = (): void => addPartTrack(`${tr('Drummer')} (${tr(DRUM_STYLES.find((d) => d.id === drum.style)!.label)})`, 'drums', '#f43f5e', drumNotes, startBeat, beats)
-  const addBass = (): void => addPartTrack(`${tr('Bass player')} (${tr(BASS_STYLES.find((d) => d.id === bass.style)!.label)})`, bass.style === '808' ? '808' : 'bass', '#3b82f6', bassNotes, startBeat, beats)
-  const addGuitar = (): void => addPartTrack(`${tr('Guitarist')} (${tr(GUITAR_STYLES.find((d) => d.id === gtr.style)!.label)})`, gtr.distorted ? 'eguitar' : 'guitar', '#f59e0b', gtrNotes, startBeat, beats)
+  const writePart = (member: BandMember, name: string, sound: Track['sound'], color: string, notes: BandNote[], start: number, duration: number): void => {
+    if (!target || member !== only) { addPartTrack(name, sound, color, notes, start, duration); return }
+    const st = useProjectStore.getState()
+    const performance = { source: src, typed, bars, perChord, seed, drum, bass, gtr }
+    const next = { name, duration, startTime: start, performance, notes: notes.map(n => ({ ...n, id: nanoid() })) }
+    const id = region?.id ?? nanoid()
+    const clips = region ? target.clips.map(c => c.id === id ? { ...c, ...next } : c) : [...target.clips, { id, ...next }]
+    st.updateTrack(target.id, { clips, aiPlayer: member, sound })
+    st.selectTrack(target.id); st.selectClip(id); st.selectNotes([])
+  }
+  const addDrums = (): void => writePart('drums', `${tr('Drummer')} (${tr(DRUM_STYLES.find((d) => d.id === drum.style)!.label)})`, 'drums', '#f43f5e', drumNotes, startBeat, beats)
+  const addBass = (): void => writePart('bass', `${tr('Bass player')} (${tr(BASS_STYLES.find((d) => d.id === bass.style)!.label)})`, bass.style === '808' ? '808' : 'bass', '#3b82f6', bassNotes, startBeat, beats)
+  const addGuitar = (): void => writePart('guitar', `${tr('Guitarist')} (${tr(GUITAR_STYLES.find((d) => d.id === gtr.style)!.label)})`, gtr.distorted ? 'eguitar' : 'guitar', '#f59e0b', gtrNotes, startBeat, beats)
   const needChords = (): boolean => {
     if (chords.length) return true
     setNotice(src === 'song' ? tr('No chords found in this part of the song: type the chords instead.') : tr('Type the chords of the song first, for example: Am F C G'))
     return false
   }
-  const done = (what: string): void => setNotice(trf('{what} is in the Studio: a new MIDI track at bar {bar}. Change its sound with KA → Instrument in its track (any VST instrument too).', { what, bar: startBar }))
-  const ORANGE = '#f28b20', BLUE = '#2f9be8', PURPLE = '#a78bfa'
+  const done = (what: string): void => setNotice(target ? tr('Performance saved to this track.') : trf('{what} is in the Studio: a new MIDI track at bar {bar}. Change its sound with KA → Instrument in its track (any VST instrument too).', { what, bar: startBar }))
 
   // ── the helps on the right: preview, ideas, add, AI render ──
   const playing = usePreviewKey()
@@ -374,132 +332,94 @@ function Band({ only }: { only: BandMember }): React.ReactElement {
     if (only === 'drums') addDrums(); else if (only === 'bass') addBass(); else addGuitar()
     done(tr(only === 'drums' ? 'Drummer' : only === 'bass' ? 'Bass player' : 'Guitarist'))
     const ts = useProjectStore.getState().project.tracks
-    return ts[ts.length - 1]?.id ?? null
+    return target?.id ?? ts[ts.length - 1]?.id ?? null
   }
   const renderPrompt = only === 'drums' ? `${tr(DRUM_STYLES.find((d) => d.id === drum.style)!.label)} drum kit, real drummer`
     : only === 'bass' ? `electric bass guitar, ${tr(BASS_STYLES.find((d) => d.id === bass.style)!.label)}`
       : `${gtr.distorted ? 'overdriven electric guitar' : 'electric guitar'}, ${tr(GUITAR_STYLES.find((d) => d.id === gtr.style)!.label)}`
-  const actions = (
-    <>
-      <ActBtn kind="play" onClick={() => void previewParts(key, [partFor(only)], previewBeats)} title={tr('Hear this musician with the settings in the middle (the first 4 bars)')}>{playing === key ? '■ ' : '▶ '}{tr('Preview')}</ActBtn>
-      <ActBtn onClick={() => void previewParts('band-all', [partFor('drums'), partFor('bass'), partFor('guitar')], previewBeats)} title={tr('Drummer, bass player and guitarist together')}>{playing === 'band-all' ? '■ ' : '▶ '}{tr('The whole band')}</ActBtn>
-      <ActBtn kind="ai" onClick={makeIdeas} title={tr('Three other ways to play it: listen, then take the one you like')}>✦ {tr('3 ideas')}</ActBtn>
-      <Ideas ideas={ideas} label={(i) => i.label} playingKey={playing} onHear={(i, k) => void previewParts(k, [ideaPart(i)], previewBeats)} onTake={takeIdea} />
-      <ActBtn kind="add" onClick={() => { addMember() }} title={tr('A new MIDI track in the Studio, played by the sound pack (or any instrument you choose)')}>+ {tr('Add to the song')}</ActBtn>
-      <ActBtn kind="ai" disabled={!ace?.ace} onClick={() => { const id = addMember(); if (id) void aiRender(key, id, renderPrompt) }}
-        title={ace?.ace ? tr('Adds the part and lets the music AI play it as a real-sounding recording') : tr('ACE-Step is not installed: Settings → AI Engines → "Music generator (ACE-Step)".')}>✦ {tr('Add and AI render (real sound)')}</ActBtn>
-      {ace?.ace && !ace.cuda && <span style={{ fontSize: 10.5, color: '#fbbf24' }}>{tr('AI render without an NVIDIA card: several minutes per part.')}</span>}
-      <RenderState k={key} />
-    </>
-  )
-  const member = MUSICIANS.find((x) => x.id === only)!
-  const hints = only === 'drums' ? ['Style: the kind of groove', 'Intensity: quiet and sparse … full and busy', 'Swing: straight … shuffle', 'Feel: exact … loose, like a person', 'Fills: a drum fill every 4 or 8 bars']
-    : only === 'bass' ? ['Style: how the bass plays the chords', 'Intensity: few notes … many notes', 'Feel: exact … loose', '808: a deep electronic bass']
-      : ['Style: strumming, picking or riffs', 'Intensity: soft … hard', 'Drive: a distorted rock sound']
-
-  return (
-    <Desk m={member} hints={['The chords come from your song (or type them above).', ...hints]} actions={actions}>
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0 }}>
-      {/* the drummer: a dark synth with a green pattern display and operator panels; the chords and the band live here */}
-      <section style={{ background: '#232529', border: '1px solid #111', borderRadius: 8, overflow: 'hidden', boxShadow: '0 10px 24px rgba(0,0,0,0.45)', fontFamily: G.font }}
-        title={tr('Drummer, bass player and guitarist play along with the chords of your song. MIDI, every PC.')}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 10px', background: '#1b1c20', borderBottom: '1px solid #111' }}>
-          <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.18em', color: '#e5e7eb' }}>BAND<span style={{ color: '#7ee787' }}>LAB</span></span>
-          <span style={{ width: 1, height: 16, background: '#3a3d45' }} />
-          <Btn look="lab" onClick={() => setSource('song')} disabled={!midiTracks.length} title={midiTracks.length ? tr('The chords of your MIDI tracks, bar by bar') : tr('There is no MIDI track with notes in the project yet: write notes, use the song generator, or type the chords.')}>{src === 'song' ? '● ' : ''}{tr('From the song')}</Btn>
-          <Btn look="lab" onClick={() => setSource('typed')}>{src === 'typed' ? '● ' : ''}{tr('Type them')}</Btn>
-          {src === 'typed' && <input value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="Am F C G | Dm G C -" title={tr('Chords like Am, F, C#m7, Bb, G7, Dsus4. "|" separates bars, "-" holds the chord.')}
-            style={{ flex: 1, minWidth: 180, height: 26, background: '#0b120d', color: '#7ee787', border: '1px solid #000', borderRadius: 3, fontFamily: G.mono, fontSize: 12.5, padding: '0 8px' }} />}
-          {src === 'typed' && <select value={perChord} onChange={(e) => setPerChord(Number(e.target.value))} style={{ background: '#2a2c31', color: '#e5e7eb', border: '1px solid #000', borderRadius: 3, fontSize: 11, height: 26 }}>
-            <option value={bpb}>{tr('1 bar per chord')}</option><option value={bpb * 2}>{tr('2 bars per chord')}</option><option value={bpb / 2}>{tr('half a bar per chord')}</option></select>}
-          <span style={{ flex: src === 'typed' ? 0 : 1 }} />
-          <Btn look="lab" onClick={() => setSeed(seed + 1)} title={tr('Another take: the players play the part a little differently')}>{trf('Take {n}', { n: seed })}</Btn>
-          <Btn look="lab" onClick={() => { if (!needChords()) { addDrums(); done(tr('Drummer')); return } addDrums(); addBass(); addGuitar(); done(tr('The band')) }}>{tr('Add the whole band')}</Btn>
-        </div>
-        <div style={{ padding: 6, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', alignItems: 'center', fontFamily: G.mono, fontSize: 11.5 }}>
-            {chords.length ? chords.slice(0, 32).map((c, i) => <span key={i} style={{ padding: '2px 7px', background: '#0b120d', color: '#7ee787', border: '1px solid #000', borderRadius: 2 }}>{chordName(c)}</span>)
-              : <span style={{ color: '#fbbf24', fontFamily: G.font }}>{src === 'song' ? tr('There is no MIDI track with notes in the project yet: write notes, use the song generator, or type the chords.') : tr('No chords yet')}</span>}
-            {bad.length > 0 && <span style={{ color: '#fbbf24', fontFamily: G.font }}>{trf('Not understood: {list}', { list: bad.join(', ') })}</span>}
-          </div>
-          {only === 'drums' && <>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: 11, fontWeight: 700, color: '#e5e7eb', letterSpacing: '0.1em' }}>{tr('Drummer').toUpperCase()}</span>
-            <select value={drum.style} onChange={(e) => setDrum({ ...drum, style: e.target.value as DrumStyle })} style={{ background: '#0b120d', color: '#7ee787', border: '1px solid #000', borderRadius: 3, fontFamily: G.mono, fontSize: 12, height: 28, padding: '0 6px', lineHeight: '26px' }}>
-              {DRUM_STYLES.map((d) => <option key={d.id} value={d.id}>{tr(d.label)}</option>)}
-            </select>
-            <span style={{ flex: 1 }} />
-            <Btn look="lab" onClick={() => { addDrums(); done(tr('Drummer')) }}>{tr('Add')}</Btn>
-          </div>
-          <GreenGrid notes={drumNotes} />
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <LabPanel title={tr('Groove')} color={PURPLE}>
-              <SkinKnob skin="lab" label={tr('Intensity')} value={drum.intensity} min={0} max={1} def={0.5} onChange={(v) => setDrum({ ...drum, intensity: v })} format={pct} size={44} color="#f59e0b" title={tr('Quiet and sparse … full and busy')} />
-              <SkinKnob skin="lab" label={tr('Swing')} value={drum.swing} min={0} max={1} def={0} onChange={(v) => setDrum({ ...drum, swing: v })} format={pct} size={44} color="#f59e0b" title={tr('Straight … shuffle (also for bass and guitar)')} />
-            </LabPanel>
-            <LabPanel title={tr('Feel')} color="#7ee787">
-              <SkinKnob skin="lab" label={tr('Feel')} value={drum.humanize} min={0} max={1} def={0.3} onChange={(v) => setDrum({ ...drum, humanize: v })} format={pct} size={44} color={PURPLE} title={tr('Exact … loose, like a person')} />
-            </LabPanel>
-            <LabPanel title={tr('Fills')} color="#f43f5e">
-              {([4, 8, 0] as const).map((f) => <Btn key={f} look="lab" onClick={() => setDrum({ ...drum, fills: f })}>{drum.fills === f ? '● ' : ''}{f ? `${f}` : tr('none')}</Btn>)}
-            </LabPanel>
-            <LabPanel title={tr('Part')} color="#38bdf8">
-              <SkinKnob skin="lab" label={tr('From bar')} value={startBar} min={1} max={128} step={1} def={1} onChange={setStartBar} format={(v) => String(Math.round(v))} size={44} color="#38bdf8" />
-              <SkinKnob skin="lab" label={tr('Length')} value={bars} min={1} max={64} step={1} def={8} onChange={setBars} format={(v) => String(Math.round(v))} size={44} color="#38bdf8" />
-            </LabPanel>
-          </div>
-          </>}
-        </div>
-      </section>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 6 }}>
-        {/* bass player: light rack effect with an orange edge */}
-        {only === 'bass' && <RackUnit edge={ORANGE} logo="BASS" sub={tr('Bass player')} addLabel={tr('Add')} onAdd={() => { if (needChords()) { addBass(); done(tr('Bass player')) } }}
-          side={<>
-            <div style={{ alignSelf: 'stretch', background: '#1a1206', border: '1px solid #000', borderRadius: 3, padding: 2 }}><RollView notes={bassNotes} color={ORANGE} height={54} /></div>
-            <SkinKnob skin="silver" label="" value={bass.intensity} min={0} max={1} def={0.5} onChange={(v) => setBass({ ...bass, intensity: v })} format={pct} size={58} title={tr('Intensity')} />
-            <span style={{ fontSize: 10, color: '#d1d5db', letterSpacing: '0.12em' }}>{tr('Intensity').toUpperCase()}</span>
-          </>}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={lightLabel}>{tr('Style')}</span>
-            <select value={bass.style} onChange={(e) => setBass({ ...bass, style: e.target.value as BassStyle })} style={{ flex: 1, background: '#2a1d0b', color: '#ffb35c', border: '1px solid #000', borderRadius: 3, fontFamily: G.mono, fontSize: 12, height: 28, padding: '0 6px', lineHeight: '26px' }}>
-              {BASS_STYLES.map((d) => <option key={d.id} value={d.id}>{tr(d.label)}</option>)}
-            </select>
-          </div>
-          <div style={{ display: 'flex', gap: 22, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}><span style={lightLabel}>{tr('Feel')}</span>
-              <SkinKnob skin="epic" value={bass.humanize} min={0} max={1} def={0.2} onChange={(v) => setBass({ ...bass, humanize: v })} format={pct} size={52} /></div>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}><span style={lightLabel}>{tr('Swing')}</span>
-              <SkinKnob skin="epic" value={drum.swing} min={0} max={1} def={0} onChange={(v) => setDrum({ ...drum, swing: v })} format={pct} size={52} /></div>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}><span style={lightLabel}>808</span>
-              <LedDot on={bass.style === '808'} set={(v) => setBass({ ...bass, style: v ? '808' : 'eighths' })} color={ORANGE} light title={tr('808 bass')} /></div>
-          </div>
-        </RackUnit>}
-        {/* guitarist: light rack effect with a blue edge and a VU meter */}
-        {only === 'guitar' && <RackUnit edge={BLUE} logo="GUITAR" sub={tr('Guitarist')} addLabel={tr('Add')} onAdd={() => { if (needChords()) { addGuitar(); done(tr('Guitarist')) } }}
-          side={<>
-            <VuMeter value={gtr.intensity} label={gtr.distorted ? 'DRIVE' : 'CLEAN'} />
-            <SkinKnob skin="silver" label="" value={gtr.intensity} min={0} max={1} def={0.5} onChange={(v) => setGtr({ ...gtr, intensity: v })} format={pct} size={58} title={tr('Intensity')} />
-            <span style={{ fontSize: 10, color: '#d1d5db', letterSpacing: '0.12em' }}>{tr('Intensity').toUpperCase()}</span>
-          </>}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={lightLabel}>{tr('Style')}</span>
-            <select value={gtr.style} onChange={(e) => { const st = GUITAR_STYLES.find((x) => x.id === e.target.value)!; setGtr({ ...gtr, style: st.id, distorted: !!st.distorted }) }} style={{ flex: 1, background: '#0b1a2a', color: '#7cc4ff', border: '1px solid #000', borderRadius: 3, fontFamily: G.mono, fontSize: 12, height: 28, padding: '0 6px', lineHeight: '26px' }}>
-              {GUITAR_STYLES.map((d) => <option key={d.id} value={d.id}>{tr(d.label)}</option>)}
-            </select>
-          </div>
-          <div style={{ background: '#0b1a2a', border: '1px solid #000', borderRadius: 3, padding: 2 }}><RollView notes={gtrNotes} color={BLUE} height={50} /></div>
-          <div style={{ display: 'flex', gap: 22, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}><span style={lightLabel}>{tr('Feel')}</span>
-              <SkinKnob skin="epic" value={gtr.humanize} min={0} max={1} def={0.25} onChange={(v) => setGtr({ ...gtr, humanize: v })} format={pct} size={52} /></div>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}><span style={lightLabel}>{tr('Drive')}</span>
-              <LedDot on={gtr.distorted} set={(v) => setGtr({ ...gtr, distorted: v })} color={BLUE} light title={tr('Distorted guitar')} /></div>
-          </div>
-        </RackUnit>}
-      </div>
-      {notice && <div style={{ fontSize: 11.5, color: G.dim }}>{notice}</div>}
+  const performance = only === 'drums' ? drum : only === 'bass' ? bass : gtr
+  const styles = only === 'drums' ? DRUM_STYLES : only === 'bass' ? BASS_STYLES : GUITAR_STYLES
+  const notes = only === 'drums' ? drumNotes : only === 'bass' ? bassNotes : gtrNotes
+  const chooseStyle = (value: string): void => {
+    if (only === 'drums') setDrum({ ...drum, style: value as DrumStyle })
+    else if (only === 'bass') setBass({ ...bass, style: value as BassStyle })
+    else {
+      const style = GUITAR_STYLES.find(s => s.id === value)
+      if (style) setGtr({ ...gtr, style: style.id, distorted: !!style.distorted })
+    }
+  }
+  const feel = (intensity: number, humanize: number): void => {
+    const patch = { intensity, humanize }
+    if (only === 'drums') setDrum({ ...drum, ...patch })
+    else if (only === 'bass') setBass({ ...bass, ...patch })
+    else setGtr({ ...gtr, ...patch })
+  }
+  const move = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    const unit = (x: number): number => Math.max(0, Math.min(100, Math.round(100 * x))) / 100
+    feel(unit(1 - (e.clientY - rect.top) / rect.height), unit((e.clientX - rect.left) / rect.width))
+  }
+  return <section className="session-player">
+    <div className="session-row">
+      <label>{tr('Style')}<select value={performance.style} onChange={e => chooseStyle(e.target.value)}>
+        {styles.map(s => <option key={s.id} value={s.id}>{tr(s.label)}</option>)}
+      </select></label>
+      <label>{tr('From bar')}<input type="number" min={1} max={9999} value={startBar} onChange={e => setStartBar(Math.max(1, Math.min(9999, Math.round(+e.target.value))))} /></label>
+      <label>{tr('Bars')}<input type="number" min={1} max={64} value={bars} onChange={e => setBars(Math.max(1, Math.min(64, Math.round(+e.target.value))))} /></label>
+      <button title={tr('Another take: the players play the part a little differently')} onClick={() => setSeed(seed + 1)}>↻ {trf('Take {n}', { n: seed })}</button>
+      <span className="track-tag" />
+      <button onClick={() => void previewParts(key, [partFor(only)], previewBeats)}>{playing === key ? '■ ' : '▶ '}{tr('Preview')}</button>
+      <button className="apply-part" onClick={() => { if (addMember()) useUIStore.getState().setActiveView('piano-roll') }}>{tr(region ? 'Update performance' : 'Add to track')}</button>
     </div>
-    </Desk>
-  )
+    <div className="performance-desk">
+      <div className="performance-pad" title={tr('Drag to shape intensity and feel')}
+        onPointerDown={e => { if (e.button === 0) { e.currentTarget.setPointerCapture(e.pointerId); move(e) } }}
+        onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) move(e) }}>
+        <span>{tr('Intense')}</span><span>{tr('Precise')}</span><span>{tr('Loose')}</span><span>{tr('Gentle')}</span>
+        <i style={{ left: `${performance.humanize * 100}%`, top: `${(1 - performance.intensity) * 100}%` }} />
+      </div>
+      <div className="performance-params">
+        <div className="session-row"><b>{tr('Groove')}</b><span>{notes.length} {tr('notes')}</span></div>
+        <RollView notes={notes} beats={previewBeats} height={88} color="#c4a0ff" />
+        {(['intensity', 'humanize', 'swing'] as const).map(param => {
+          const value = param === 'swing' ? drum.swing : performance[param]
+          return <label key={param}>{tr(param === 'intensity' ? 'Intensity' : param === 'humanize' ? 'Feel' : 'Swing')}
+            <input type="range" min={0} max={1} step={0.01} value={value} onChange={e => {
+              const v = Number(e.target.value)
+              if (param === 'swing') setDrum({ ...drum, swing: v })
+              else if (param === 'intensity') feel(v, performance.humanize)
+              else feel(performance.intensity, v)
+            }} /><output>{pct(value)}%</output></label>
+        })}
+        <div className="session-row">
+          {only === 'drums' ? <>{tr('Fills')}{([0, 4, 8] as const).map(f => <button key={f} aria-pressed={drum.fills === f} onClick={() => setDrum({ ...drum, fills: f })}>{f ? `${f} ${tr('Bars')}` : tr('none')}</button>)}</>
+            : only === 'guitar' ? <button aria-pressed={gtr.distorted} onClick={() => setGtr({ ...gtr, distorted: !gtr.distorted })}>{tr('Distorted guitar')}</button>
+            : <button aria-pressed={bass.style === '808'} onClick={() => setBass({ ...bass, style: bass.style === '808' ? 'eighths' : '808' })}>{tr('808 bass')}</button>}
+        </div>
+      </div>
+    </div>
+    <div className="session-row">
+      <button aria-pressed={src === 'song'} disabled={!midiTracks.length} onClick={() => setSource('song')}>{tr('From the song')}</button>
+      <button aria-pressed={src === 'typed'} onClick={() => setSource('typed')}>{tr('Type them')}</button>
+      {src === 'typed' && <><input className="typed-chords" aria-label={tr('Chords')} placeholder="Am F C G" value={typed} onChange={e => setTyped(e.target.value)} />
+        <select value={perChord} onChange={e => setPerChord(Number(e.target.value))}>
+          <option value={bpb}>{tr('1 bar per chord')}</option><option value={bpb * 2}>{tr('2 bars per chord')}</option><option value={bpb / 2}>{tr('half a bar per chord')}</option>
+        </select></>}
+      <div className="chord-strip">{chords.slice(0, 32).map((c, i) => <span key={i}>{chordName(c)}</span>)}{!chords.length && tr('No chords yet')}</div>
+    </div>
+    {!!bad.length && <Note warn>{trf('Not understood: {list}', { list: bad.join(', ') })}</Note>}
+    <div className="session-row session-extras">
+      <button onClick={makeIdeas}>✦ {tr('3 ideas')}</button>
+      <button onClick={() => void previewParts('band-all', [partFor('drums'), partFor('bass'), partFor('guitar')], previewBeats)}>{playing === 'band-all' ? '■ ' : '▶ '}{tr('The whole band')}</button>
+      <button onClick={() => { if (needChords()) { addDrums(); addBass(); addGuitar(); done(tr('The band')) } }}>{tr('Add the whole band')}</button>
+      <button disabled={!ace?.ace} onClick={() => { const id = addMember(); if (id) void aiRender(key, id, renderPrompt) }}
+        title={ace?.ace ? tr('Adds the part and lets the music AI play it as a real-sounding recording') : tr('ACE-Step is not installed: Settings → AI Engines → "Music generator (ACE-Step)".')}>{tr('Add and AI render (real sound)')}</button>
+    </div>
+    {ace?.ace && !ace.cuda && <Note warn>{tr('AI render without an NVIDIA card: several minutes per part.')}</Note>}
+    <RenderState k={key} />
+    {notice && <Note>{notice}</Note>}
+    <Ideas ideas={ideas} label={i => i.label} playingKey={playing} onHear={(i, k) => void previewParts(k, [ideaPart(i)], previewBeats)} onTake={takeIdea} />
+  </section>
 }
 
 // ── Orchestra: navy multi-voice harmonizer front ────────────────────────────
@@ -518,7 +438,8 @@ function Orchestra({ preset }: { preset: string }): React.ReactElement {
   const status = useStatus()
   const [list, setList] = useState<AiInstrument[]>(ORCHESTRA)
   const [trackId, setTrackId] = useState(preset)
-  const [inst, setInst] = useState('violin')
+  const [inst, changeInst] = useState(project.tracks.find(t => t.id === preset && t.aiPlayer === 'orchestra')?.aiVoice ?? 'violin')
+  const setInst = (voice: string): void => { changeInst(voice); if (preset) useProjectStore.getState().updateTrack(preset, { aiPlayer: 'orchestra', aiVoice: voice }) }
   const [ex, setEx] = useState({ vibrato: 1, dynamics: 1, brightness: 1, attack: 1, velocity: 0.5 })
   const [voices, setVoices] = useState(4)
   const [transpose, setTranspose] = useState(0)
@@ -541,7 +462,7 @@ function Orchestra({ preset }: { preset: string }): React.ReactElement {
   }
   useEffect(() => () => { void import('../../audio/engine').then((m) => m.stopPreview()) }, [])
   useEffect(() => () => clearTimeout(timer.current), [])
-  const tracks = project.tracks.filter((t) => t.type === 'midi' && notesOf(t).length)
+  const tracks = project.tracks.filter((t) => t.type === 'midi' && (!preset || t.id === preset) && notesOf(t).length)
   const track = tracks.find((t) => t.id === trackId) ?? tracks[0]
   const current = list.find((i) => i.id === inst)
   const outside = track && current ? notesOf(track).filter((n) => n.pitch + transpose < current.low || n.pitch + transpose > current.high).length : 0
@@ -649,7 +570,8 @@ function TextInstrument({ preset }: { preset: string }): React.ReactElement {
   const project = useProjectStore((s) => s.project)
   const status = useStatus()
   const [trackId, setTrackId] = useState(preset)
-  const [style, setStyle] = useState('electric guitar, overdrive')
+  const [style, changeStyle] = useState(project.tracks.find(t => t.id === preset && t.aiPlayer === 'soloist')?.aiVoice ?? 'electric guitar, overdrive')
+  const setStyle = (voice: string): void => { changeStyle(voice); if (preset) useProjectStore.getState().updateTrack(preset, { aiPlayer: 'soloist', aiVoice: voice }) }
   const [strength, setStrength] = useState(0.55)
   const [mute, setMute] = useState(true)
   const [job, setJob] = useState<MusicJob | null>(null)
@@ -657,7 +579,7 @@ function TextInstrument({ preset }: { preset: string }): React.ReactElement {
   const [error, setError] = useState<string | null>(null)
   const timer = useRef<number>(0)
   useEffect(() => () => clearTimeout(timer.current), [])
-  const tracks = project.tracks.filter((t) => t.type === 'midi' && notesOf(t).length)
+  const tracks = project.tracks.filter((t) => t.type === 'midi' && (!preset || t.id === preset) && notesOf(t).length)
   const track = tracks.find((t) => t.id === trackId) ?? tracks[0]
   const run = async (): Promise<void> => {
     if (!track) return
@@ -738,8 +660,10 @@ export function AiInstruments(): React.ReactElement {
   const preset = useUIStore((s) => s.aiTrackId) ?? ''
   const bpm = useProjectStore((s) => s.project.bpm)
   const tracks = useProjectStore((s) => s.project.tracks)
-  const [who, setWho] = useState<MemberId>(preset ? 'orchestra' : 'drums')
-  const [bandMember, setBandMember] = useState<BandMember>('drums')
+  const target = tracks.find(t => t.id === preset)
+  const initial = target?.aiPlayer ?? (preset ? 'orchestra' : 'drums')
+  const [who, setWho] = useState<MemberId>(initial)
+  const [bandMember, setBandMember] = useState<BandMember>(initial === 'bass' || initial === 'guitar' ? initial : 'drums')
   const pick = (m: MemberId): void => { setWho(m); if (m === 'drums' || m === 'bass' || m === 'guitar') setBandMember(m) }
   useEffect(() => () => { void import('../../audio/engine').then((m) => m.stopPreview()) }, [])
   const audioAi = tracks.filter((t) => t.type !== 'midi' && /\(AI\)/.test(t.name))
@@ -759,13 +683,16 @@ export function AiInstruments(): React.ReactElement {
         <span style={{ fontSize: 15, color: G.text, letterSpacing: '0.18em', textTransform: 'uppercase', fontWeight: 300 }}><b style={{ fontWeight: 800 }}>AI</b> {tr('Instruments')}</span>
         <span style={{ fontSize: 11, color: G.faint }}>{trf('Tempo {bpm} BPM: the parts are made for the tempo of the project.', { bpm: Math.round(bpm) })}</span>
       </div>
-      <StageView who={who} setWho={pick} lit={lit} />
-      <SoundPackCard compact />
+      {target ? <div className="player-switch">
+        {MUSICIANS.map(m => <button key={m.id} aria-pressed={who === m.id} title={tr(m.what)} onClick={() => pick(m.id)}>{tr(m.name)}</button>)}
+        <button onClick={() => { useProjectStore.getState().selectTrack(preset); useUIStore.getState().setActiveView('piano-roll') }}>Piano Roll ↗</button>
+      </div> : <StageView who={who} setWho={pick} lit={lit} />}
       {/* every desk stays mounted (its settings are kept while another musician is open) */}
       <div style={{ display: who === 'composer' ? 'block' : 'none' }}><SongGenerator /></div>
-      <div style={{ display: band ? 'block' : 'none' }}><Band only={bandMember} /></div>
+      <div style={{ display: band ? 'block' : 'none' }}><Band only={bandMember} preset={preset} /></div>
       <div style={{ display: who === 'orchestra' ? 'block' : 'none' }}><Orchestra preset={preset} /></div>
       <div style={{ display: who === 'soloist' ? 'block' : 'none' }}><TextInstrument preset={preset} /></div>
+      <SoundPackCard compact />
     </div>
   )
 }

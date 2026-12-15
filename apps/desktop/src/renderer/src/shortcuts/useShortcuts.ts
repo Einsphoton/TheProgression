@@ -1,4 +1,4 @@
-import { deleteBelongsToNotes, pianoFocus } from '../components/timeline/studioOps'
+import { pianoFocus } from '../components/timeline/studioOps'
 import { useEffect } from 'react'
 import { useUIStore } from '../stores/ui.store'
 import { runAction } from './handlers'
@@ -46,6 +46,11 @@ export function useShortcuts(): void {
     const map = buildMap(preset, custom)
 
     const onKeyDown = (e: KeyboardEvent): void => {
+      if (useUIStore.getState().transcriptionOpen) {
+        if (e.key === 'Escape') useUIStore.setState({ transcriptionOpen: false })
+        return
+      }
+      if (document.querySelector('dialog[open], .region-menu, .welcome-overlay')) return
       if (shortcutCapture.active) return                   // Settings → Shortcuts is waiting for a new key
       const combo = eventToCombo(e)
       // Ctrl+Alt keys go to the diagnostics log, to see what Windows sends (own shortcuts, AltGr)
@@ -55,13 +60,13 @@ export function useShortcuts(): void {
       if (!combo) return
       const id = map.get(combo.toLowerCase())
       if (!id) return
+      if (!CLIP_VIEWS.has(useUIStore.getState().activeView) && ['view.inspector', 'track.new', 'view.pianoRoll', 'view.mixer'].includes(id)) return
       // typing in a field keeps its own keys; function keys still work. A drop-down list has no use for
       // Delete or Backspace, so those still reach the editor: after choosing a grid size the focus stays on the
       // list, and Delete must not silently do nothing.
       if (isEditable(e.target, combo) && !/^(F\d+|Escape)$/.test(combo)) return
       if (wantsTextCommand(id)) return                     // the browser copies / pastes the text itself
-      // Delete with notes selected in the Piano Roll (also the one in the Studio) removes the notes only: the Piano Roll handles it
-      if (id === 'clip.delete' && deleteBelongsToNotes()) return
+      if (!CLIP_VIEWS.has(useUIStore.getState().activeView) && /^(clip\.|track\.|note\.|edit\.duplicate|tool\.)/.test(id)) return
       // the Mastering page edits its own song with these keys (cut, copy, paste, delete, undo, redo)
       if (useUIStore.getState().activeView === 'mastering' && /^(edit\.|clip\.delete)/.test(id)) return
       const el = e.target as HTMLElement | null

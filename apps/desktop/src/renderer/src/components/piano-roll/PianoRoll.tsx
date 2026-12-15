@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { useProjectStore } from '../../stores/project.store'
 import { useUIStore } from '../../stores/ui.store'
 import { useAudioStore } from '../../stores/audio.store'
-import { pause, previewNote } from '../../audio/engine'
+import { nanoid } from 'nanoid'
+import { barAt, bars } from '../../audio/timemap'
+import { pause, previewNote, seek } from '../../audio/engine'
 import { connectMidiKeyboards, noteOff, noteOn, startMidiRecording } from '../../audio/midiRecord'
 import type { Note } from '../../types'
 import { minLength, snapBeat, snapStep } from '../../edit/grid'
@@ -33,12 +35,13 @@ interface NoteDrag {
   startY: number
   orig: Note
   moved: boolean
+  copy: boolean
   group?: Map<string, Note>     // several selected notes move together
 }
 
 /** compact: inside the Studio's detail area (smaller toolbar and velocity lane) */
 export function PianoRoll({ compact = false }: { compact?: boolean } = {}): React.ReactElement {
-  const VEL_HEIGHT = compact ? 48 : VEL_FULL
+  const VEL_HEIGHT = compact ? 58 : VEL_FULL
   const project = useProjectStore((s) => s.project)
   const selectedTrackId = useProjectStore((s) => s.selectedTrackId)
   const selectedClipId = useProjectStore((s) => s.selectedClipId)
@@ -59,8 +62,9 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
   const lastLength = useRef(0.5)
   // selected notes: one (click), several (Shift+click, a frame drawn with Select or Shift+drag, Ctrl+A).
   // Shared with the store so that Quantize acts on them.
-  const [sel, setSel] = useState<Set<string>>(new Set())
-  const selectMany = (ids: string[]): void => { setSel(new Set(ids)); useProjectStore.getState().selectNotes(ids) }
+  const noteIds = useProjectStore(s => s.selectedNoteIds)
+  const sel = React.useMemo(() => new Set(noteIds), [noteIds])
+  const selectMany = useProjectStore(s => s.selectNotes)
   const select = (id: string | null): void => selectMany(id ? [id] : [])
   const [frame, setFrame] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -71,17 +75,24 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
   const [turned, setTurned] = useState(() => { try { return localStorage.getItem('ams-piano-turned') === '1' } catch { return false } })
   const turn = (on: boolean): void => { setTurned(on); try { localStorage.setItem('ams-piano-turned', on ? '1' : '0') } catch { /* storage unavailable */ } }
 
-  const track = project.tracks.find((t) => t.id === selectedTrackId)
+  const track = project.tracks.find((t) => t.id === selectedTrackId && t.type !== 'audio' && t.type !== 'group')
   const clip = track?.clips.find((c) => c.id === selectedClipId && !c.audioFile) ?? track?.clips.find((c) => !c.audioFile)
   const notes = clip?.notes ?? []
   const beatWidth = BEAT_WIDTH * zoom
+  const clipStart = clip?.startTime ?? 0
   const clipBeats = clip?.duration ?? 4
   const gridBeats = Math.max(16, Math.ceil(clipBeats) + 4)
 
+  const measureLines = React.useMemo(() => bars(project, clipStart + gridBeats)
+    .filter(b => b.beat + b.length > clipStart), [project, clipStart, gridBeats])
+  const playing = useAudioStore(s => s.isPlaying)
+  const litKeys = new Set(playing ? notes.filter(n => beat >= clipStart + n.startTime && beat < clipStart + n.startTime + n.duration).map(n => n.pitch) : [])
   // open around the middle of the keyboard (or the notes of the clip) instead of the very top
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (!el) return
+    el.scrollLeft = 0
+    setScrollX(0)
     const pitches = notes.map((n) => n.pitch)
     const centre = pitches.length ? (Math.min(...pitches) + Math.max(...pitches)) / 2 : 60
     if (turned) {
@@ -90,7 +101,7 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
     } else el.scrollTop = Math.max(0, (TOTAL_PITCHES - 1 - centre) * NOTE_HEIGHT - el.clientHeight / 2)
     // only when another clip or track is shown, or the view is turned
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clip?.id, turned])
+  }, [clip?.id, track?.id, turned])
 
   const snap = (b: number, free: boolean): number => snapBeat(b, free, 'floor')    // free = Alt held, or Snap is off
 
@@ -110,16 +121,17 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
   const ensureClip = useCallback((): { trackId: string; clipId: string } | null => {
     if (!track) return null
     if (clip) return { trackId: track.id, clipId: clip.id }
-    const bar = project.timeSignature?.[0] ?? 4
-    addClip(track.id, { startTime: 0, duration: bar * 2, notes: [], name: 'MIDI clip' })
+    const bar = barAt(project, 0)
+    addClip(track.id, { startTime: 0, duration: bar.length * 2, notes: [], name: 'MIDI clip' })
     const t = useProjectStore.getState().project.tracks.find((x) => x.id === track.id)
     const created = t?.clips[t.clips.length - 1]
     if (!created) return null
     selectClip(created.id)
     return { trackId: track.id, clipId: created.id }
-  }, [track, clip, project.timeSignature, addClip, selectClip])
+  }, [track, clip, project, addClip, selectClip])
 
   const onGridDown = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.button !== 0) return
     if (e.target !== e.currentTarget && !(e.target as HTMLElement).dataset.bg) return
     // a frame: with the Select tool, or Shift+drag with any tool
     if (tool === 'select' || e.shiftKey) {
@@ -146,12 +158,10 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
     if (!target) return
     const p = pointer(e, e.rect)
     const start = snap(p.beat, e.altKey)
-    if (start >= (useProjectStore.getState().project.tracks.find((t) => t.id === target.trackId)?.clips.find((c) => c.id === target.clipId)?.duration ?? 0)) {
-      // drawing past the end of the clip makes the clip longer
-      const clipNow = useProjectStore.getState().project.tracks.find((t) => t.id === target.trackId)?.clips.find((c) => c.id === target.clipId)
-      if (clipNow) useProjectStore.getState().updateClip(target.trackId, target.clipId, { duration: Math.ceil(start + lastLength.current) })
-    }
-    addNote(target.trackId, target.clipId, { pitch: p.pitch, startTime: start, duration: Math.max(snapStep() || 0, lastLength.current), velocity: 100 })
+    const duration = Math.max(snapStep(), lastLength.current)
+    const current = useProjectStore.getState().project.tracks.find(t => t.id === target.trackId)?.clips.find(c => c.id === target.clipId)
+    if (current && start + duration > current.duration) useProjectStore.getState().updateClip(target.trackId, target.clipId, { duration: Math.ceil(start + duration) })
+    addNote(target.trackId, target.clipId, { pitch: p.pitch, startTime: start, duration, velocity: 100 })
     void previewNote(p.pitch, 100, track)
     const added = useProjectStore.getState().project.tracks.find((t) => t.id === target.trackId)?.clips.find((c) => c.id === target.clipId)?.notes?.slice(-1)[0]
     if (added) select(added.id)
@@ -159,9 +169,9 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
 
   const onNoteDown = (e: React.PointerEvent, note: Note): void => {
     e.stopPropagation()
-    if (!track || !clip) return
-    if (tool === 'erase') { removeNote(track.id, clip.id, note.id); return }
-    if (e.shiftKey || e.ctrlKey) {                         // add to / take out of the selection
+    if (e.button !== 0 || !track || !clip) return
+    if (tool === 'erase') { removeNote(track.id, clip.id, note.id); selectMany(noteIds.filter(id => id !== note.id)); return }
+    if (e.shiftKey || e.ctrlKey || e.metaKey) {                         // add to / take out of the selection
       const next = new Set(sel); if (next.has(note.id)) next.delete(note.id); else next.add(note.id)
       selectMany([...next]); return
     }
@@ -169,9 +179,9 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
     if (!keepGroup) select(note.id)
     void previewNote(note.pitch, note.velocity, track)
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
-    const nearEnd = turned ? e.clientY < rect.top + EDGE : e.clientX > rect.right - EDGE   // the end of a note: its right edge (turned: its top)
+    const nearEnd = !e.altKey && (turned ? e.clientY < rect.top + Math.min(EDGE, rect.height / 3) : e.clientX > rect.right - Math.min(EDGE, rect.width / 3))   // the end of a note: its right edge (turned: its top)
     const group = keepGroup && !nearEnd ? new Map(notes.filter((n) => sel.has(n.id)).map((n) => [n.id, { ...n }])) : undefined
-    drag.current = { noteId: note.id, kind: nearEnd ? 'resize' : 'move', startX: e.clientX, startY: e.clientY, orig: { ...note }, moved: false, group }
+    drag.current = { noteId: note.id, kind: nearEnd ? 'resize' : 'move', startX: e.clientX, startY: e.clientY, orig: { ...note }, moved: false, copy: e.altKey, group }
   }
 
   useEffect(() => {
@@ -188,15 +198,23 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
       if (v && track && clip) {
         // velocity: one note follows the mouse; several selected notes all move by the same amount
         const dv = Math.round(((v.startY - e.clientY) / (VEL_HEIGHT - 8)) * 127)
-        for (const id of v.ids) {
-          const o = v.orig.get(id) ?? 100
-          updateNote(track.id, clip.id, id, { velocity: Math.max(1, Math.min(127, o + dv)) })
-        }
+        useProjectStore.getState().updateClip(track.id, clip.id, { notes: notes.map(n => {
+          const orig = v.orig.get(n.id)
+          return orig === undefined ? n : { ...n, velocity: Math.max(1, Math.min(127, orig + dv)) }
+        }) })
         return
       }
       const d = drag.current
       if (!d || !track || !clip) return
       if (!d.moved && Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) < 3) return
+      // Option held at mouse-down duplicates once. Holding it after starting a drag bypasses snap.
+      if (d.copy && !d.moved) {
+        const copies = [...(d.group?.values() ?? [d.orig])].map(n => ({ ...n, id: nanoid() }))
+        useProjectStore.getState().updateClip(track.id, clip.id, { notes: [...notes, ...copies] })
+        selectMany(copies.map(n => n.id))
+        if (d.group) d.group = new Map(copies.map(n => [n.id, n]))
+        else d.noteId = copies[0].id
+      }
       d.moved = true
       const dBeats = turned ? (d.startY - e.clientY) / beatWidth : (e.clientX - d.startX) / beatWidth
       const dPitchOf = (): number => (turned ? Math.round((e.clientX - d.startX) / KEY_WIDTH) : -Math.round((e.clientY - d.startY) / NOTE_HEIGHT))
@@ -207,13 +225,16 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
       } else if (d.group) {
         // several notes: same shift in time and pitch for all of them
         const minStart = Math.min(...[...d.group.values()].map((n) => n.startTime))
-        const shift = Math.max(-minStart, snapBeat(d.orig.startTime + dBeats, e.altKey) - d.orig.startTime)
+        const shift = Math.max(-minStart, snapBeat(d.orig.startTime + dBeats, e.altKey && !d.copy) - d.orig.startTime)
         const dPitch = dPitchOf()
-        for (const [id, n] of d.group) {
-          updateNote(track.id, clip.id, id, { startTime: n.startTime + shift, pitch: Math.max(0, Math.min(127, n.pitch + dPitch)) })
-        }
+        const st = useProjectStore.getState()
+        const current = st.project.tracks.find(t => t.id === track.id)?.clips.find(c => c.id === clip.id)
+        if (current) st.updateClip(track.id, clip.id, { notes: current.notes?.map(note => {
+          const n = d.group!.get(note.id)
+          return n ? { ...note, startTime: n.startTime + shift, pitch: Math.max(0, Math.min(127, n.pitch + dPitch)) } : note
+        }) })
       } else {
-        const start = Math.max(0, snapBeat(d.orig.startTime + dBeats, e.altKey))
+        const start = Math.max(0, snapBeat(d.orig.startTime + dBeats, e.altKey && !d.copy))
         const dPitch = dPitchOf()
         const pitch = Math.max(0, Math.min(127, d.orig.pitch + dPitch))
         if (pitch !== (drag.current as NoteDrag & { lastPitch?: number }).lastPitch) {
@@ -224,6 +245,11 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
       }
     }
     const onUp = (e: PointerEvent): void => {
+      if (drag.current?.moved && track && clip) {
+        const now = useProjectStore.getState().project.tracks.find(t => t.id === track.id)?.clips.find(c => c.id === clip.id)
+        const end = now?.notes?.reduce((v, n) => Math.max(v, n.startTime + n.duration), 0) ?? 0
+        if (now && end > now.duration) useProjectStore.getState().updateClip(track.id, clip.id, { duration: end })
+      }
       drag.current = null
       velDrag.current = null
       const f = frameRef.current
@@ -243,7 +269,7 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
     window.addEventListener('pointerup', onUp)
     return () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [track, clip, beatWidth, updateNote, notes, sel, turned, gridBeats])
+  }, [track, clip, beatWidth, updateNote, notes, sel, turned, gridBeats, VEL_HEIGHT])
 
   // the frame while it is drawn (a ref too: the move handler must see it without waiting for a render)
   const frameRef = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
@@ -252,50 +278,53 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
   // Ctrl+A selects all notes while the Piano Roll was clicked last
   useEffect(() => {
     const onAll = (): void => selectMany(notes.map((n) => n.id))
-    const onDown = (e: PointerEvent): void => { pianoFocus.active = !!rootRef.current?.contains(e.target as Node) }
+    const onDown = (e: PointerEvent): void => {
+      pianoFocus.active = !!rootRef.current?.closest('.piano-pane')?.contains(e.target as Node)
+    }
     window.addEventListener(PIANO_SELECT_ALL, onAll)
     window.addEventListener('pointerdown', onDown, true)
     return () => { window.removeEventListener(PIANO_SELECT_ALL, onAll); window.removeEventListener('pointerdown', onDown, true) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notes])
-  // (the focus flag is only cleared when the Piano Roll goes away: a new note must not make Delete fall through to the track)
-  useEffect(() => () => { pianoFocus.active = false }, [])
 
   // the shortcut handler asks whether notes are selected: Delete then removes the notes, never the clip or the track
   useEffect(() => { pianoFocus.selected = sel.size > 0; return () => { pianoFocus.selected = false } }, [sel])
 
-  // keys: Delete removes the selected notes
+  const visible = useUIStore(s => s.activeView === 'piano-roll')
   useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (!sel.size || !track || !clip) return
-      const tag = (e.target as HTMLElement)?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        e.stopPropagation()
-        for (const id of sel) removeNote(track.id, clip.id, id)
-        select(null)
-      }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
+    const el = scrollRef.current
+    const pos = (beat - clipStart) * beatWidth
+    if (!el || !playing || !visible || turned || pos < 0 || pos > clipBeats * beatWidth || drag.current) return
+    if (pos < el.scrollLeft || pos > el.scrollLeft + el.clientWidth - PIANO_WIDTH - 24) el.scrollLeft = Math.max(0, pos - 48)
+  }, [playing, beat, visible, turned, clipStart, clipBeats, beatWidth])
+  useLayoutEffect(() => {
+    if (!visible) pianoFocus.active = false
+    return () => { pianoFocus.active = false }
+  }, [visible])
+  useLayoutEffect(() => {
+    const current = useProjectStore.getState().selectedNoteIds
+    if (current.length) selectMany(current.filter(id => notes.some(n => n.id === id)))
+    drag.current = null; frameRef.current = null; pendingNote.current = null; velDrag.current = null
+    setFrame(null)
+    // Only reset on region change, not every note drag.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sel, track, clip, removeNote])
+  }, [clip?.id, track?.id])
+  useEffect(() => () => selectMany([]), [selectMany])
 
   if (!track) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)', fontSize: 13 }}>
-        {tr('Select a MIDI track to edit its notes here.')}
+        {tr('Select a MIDI track to edit its notes here.')} <button style={{ marginLeft: 12 }} className="btn btn-primary" onClick={() => useUIStore.setState({ newTrackOpen: 'midi' })}>+ {tr('Software Instrument')}</button>
       </div>
     )
   }
 
-  const clipStart = clip?.startTime ?? 0
   const playheadX = (beat - clipStart) * beatWidth
   const gridWidth = gridBeats * beatWidth
 
   return (
     <div ref={rootRef} style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--bg-primary)', userSelect: 'none' }}>
-      <div style={{ minHeight: 36, flexWrap: 'wrap', rowGap: 4, display: 'flex', alignItems: 'center', padding: '4px 8px', gap: 6, borderBottom: '1px solid var(--border)', background: 'var(--bg-secondary)', flexShrink: 0 }}>
+      <div className={compact ? "piano-tools compact" : "piano-tools"} style={{ minHeight: 36, flexWrap: 'wrap', rowGap: 4, display: 'flex', alignItems: 'center', padding: '4px 8px', gap: 6, borderBottom: '1px solid var(--border)', background: 'var(--bg-secondary)', flexShrink: 0 }}>
         {(['draw', 'select', 'erase'] as const).map((t) => (
           <button key={t} onClick={() => setTool(t)}
             style={{ padding: '3px 10px', borderRadius: 4, border: '1px solid var(--border)', background: tool === t ? 'var(--accent)' : 'var(--bg-primary)', color: tool === t ? 'white' : 'var(--text-secondary)', cursor: 'pointer', fontSize: 11 }}>
@@ -332,7 +361,11 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
           const none = !chosen.length
           const vel = none ? 100 : Math.round(chosen.reduce((a, n) => a + n.velocity, 0) / chosen.length)
           const len = !none && chosen.every((n) => n.duration === chosen[0].duration) ? String(chosen[0].duration) : ''
-          const setAll = (patch: Partial<Note>): void => { for (const n of chosen) updateNote(track.id, clip.id, n.id, patch) }
+          const setAll = (patch: Partial<Note>): void => {
+            const edited = notes.map(n => sel.has(n.id) ? { ...n, ...patch } : n)
+            const duration = edited.reduce((end, n) => Math.max(end, n.startTime + n.duration), clip.duration)
+            useProjectStore.getState().updateClip(track.id, clip.id, { notes: edited, duration })
+          }
           return (
             <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-secondary)', marginLeft: 8 }}>
               <label title={tr('Velocity (how hard the note is played) of the selected notes, 1 to 127')} style={{ opacity: none ? 0.5 : 1, display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>{tr('Velocity')}{' '}
@@ -353,7 +386,7 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
           {([false, true] as const).map((t) => (
             <button key={String(t)} onClick={() => turn(t)}
               style={{ padding: '3px 8px', border: 'none', background: turned === t ? 'var(--accent)' : 'var(--bg-primary)', color: turned === t ? 'white' : 'var(--text-secondary)', cursor: 'pointer', fontSize: 11, whiteSpace: 'nowrap' }}>
-              {t ? `🎹 ${tr('Keys below')}` : `${tr('Keys left')}`}
+              {tr(t ? 'Keys below' : 'Keys left')}
             </button>
           ))}
         </span>
@@ -388,7 +421,7 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
                     width: KEY_WIDTH - 2, height: Math.max(note.duration * beatWidth - 2, 6), boxSizing: 'border-box',
                     background: `${track.color}${sel.has(note.id) ? 'ff' : 'cc'}`,
                     border: `1px solid ${sel.has(note.id) ? '#fff' : track.color}`, borderRadius: 3,
-                    cursor: tool === 'erase' ? 'not-allowed' : 'grab', overflow: 'hidden', opacity: 0.45 + (note.velocity / 127) * 0.55
+                    cursor: tool === 'erase' ? 'not-allowed' : 'grab', overflow: 'hidden', opacity: sel.has(note.id) ? 1 : 0.52 + (note.velocity / 127) * 0.48
                   }}>
                   <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: EDGE, cursor: 'ns-resize' }} />
                 </div>
@@ -398,17 +431,17 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
                   border: '1px solid var(--accent-light)', background: 'color-mix(in srgb, var(--accent) 15%, transparent)', pointerEvents: 'none', zIndex: 4 }} />
               )}
               {clip && playheadX >= 0 && playheadX <= gridWidth && (
-                <div style={{ position: 'absolute', top: (gridBeats - (beat - clipStart)) * beatWidth, left: 0, right: 0, height: 2, background: 'var(--accent)', pointerEvents: 'none', zIndex: 2 }} />
+                <div style={{ position: 'absolute', top: (gridBeats - (beat - clipStart)) * beatWidth, left: 0, right: 0, height: 2, background: '#e7edf5', pointerEvents: 'none', zIndex: 2 }} />
               )}
             </div>
             {/* the keyboard: stays at the bottom while the notes scroll */}
             <div style={{ position: 'sticky', bottom: 0, height: KEYS_HEIGHT, zIndex: 3, display: 'flex', borderTop: '2px solid var(--border-mid)', background: '#111' }}>
               {Array.from({ length: TOTAL_PITCHES }, (_, pitch) => {
                 const black = isBlack(pitch)
-                const lit = clip && notes.some((n) => n.pitch === pitch && beat - clipStart >= n.startTime && beat - clipStart < n.startTime + n.duration) && useAudioStore.getState().isPlaying
+                const lit = litKeys.has(pitch)
                 return (
                   <div key={pitch}
-                    onPointerDown={(e) => { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); noteOn(pitch, 100) }}
+                    onPointerDown={(e) => { if (e.button !== 0) return; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); noteOn(pitch, 100) }}
                     onPointerUp={() => noteOff(pitch)} onPointerCancel={() => noteOff(pitch)}
                     title={`${noteName(pitch)} · ${tr('Play this note. While recording (● or Ctrl+R), what you play here becomes notes in the clip.')}`}
                     style={{ width: KEY_WIDTH, flexShrink: 0, boxSizing: 'border-box', cursor: 'pointer', position: 'relative', borderRight: '1px solid #444',
@@ -423,6 +456,14 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
         </div>
       ) : (
       <>
+      <div className="piano-ruler" style={{ marginLeft: PIANO_WIDTH }} onPointerDown={e => {
+        if (e.button !== 0) return
+        const local = (e.clientX - e.currentTarget.getBoundingClientRect().left + scrollX) / beatWidth
+        seek(clipStart + Math.min(gridBeats, Math.max(0, snapBeat(local, e.altKey))))
+      }}>
+        {measureLines.map(b => <span key={b.index} style={{ left: (b.beat - clipStart) * beatWidth - scrollX, width: b.length * beatWidth, backgroundSize: `${100 / b.num}% 5px` }}>{b.index + 1}</span>)}
+        <i style={{ left: playheadX - scrollX }} />
+      </div>
       <div ref={scrollRef} onScroll={(e) => setScrollX((e.target as HTMLDivElement).scrollLeft)} style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
         <div style={{ display: 'flex', width: PIANO_WIDTH + gridWidth, height: TOTAL_PITCHES * NOTE_HEIGHT, position: 'relative' }}>
           <div style={{ width: PIANO_WIDTH, flexShrink: 0, position: 'sticky', left: 0, zIndex: 3, borderRight: '1px solid var(--border)' }}>
@@ -431,10 +472,10 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
               const black = isBlack(pitch)
               return (
                 <div key={pitch}
-                  onPointerDown={(e) => { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); noteOn(pitch, 100) }}
+                  onPointerDown={(e) => { if (e.button !== 0) return; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); noteOn(pitch, 100) }}
                   onPointerUp={() => noteOff(pitch)} onPointerCancel={() => noteOff(pitch)}
                   title={tr('Play this note. While recording (● or Ctrl+R), what you play here becomes notes in the clip.')} 
-                  style={{ height: NOTE_HEIGHT, boxSizing: 'border-box', background: black ? '#222' : '#fff', borderBottom: '1px solid #333', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingRight: 4, cursor: 'pointer' }}>
+                  className={`piano-key${black ? ' black' : ''}${litKeys.has(pitch) ? ' lit' : ''}`} style={{ height: NOTE_HEIGHT }}>
                   {pitch % 12 === 0 && <span style={{ fontSize: 9, color: black ? '#888' : '#555' }}>{noteName(pitch)}</span>}
                 </div>
               )
@@ -453,23 +494,21 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
                 }} />
               )
             })}
-            {Array.from({ length: Math.ceil(gridBeats) + 1 }, (_, i) => (
-              <div key={i} data-bg="1" style={{ position: 'absolute', left: i * beatWidth, top: 0, bottom: 0, width: 1, background: i % 4 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.04)' }} />
-            ))}
+            {measureLines.map(b => <div key={b.index} className="measure-lines" style={{ left: (b.beat - clipStart) * beatWidth, width: b.length * beatWidth, backgroundSize: `${100 / b.num}% 100%` }} />)}
             {clip && (
               <div style={{ position: 'absolute', left: clipBeats * beatWidth, top: 0, bottom: 0, width: 2, background: 'color-mix(in srgb, var(--accent) 60%, transparent)', pointerEvents: 'none' }} title={tr('End of the clip')} />
             )}
 
             {notes.map((note) => (
-              <div key={note.id} onPointerDown={(e) => onNoteDown(e, note)}
+              <div key={note.id} className="midi-note" title={`${noteName(note.pitch)} · ${tr('Velocity')} ${note.velocity}`} onPointerDown={(e) => onNoteDown(e, note)}
                 style={{
                   position: 'absolute', left: note.startTime * beatWidth, top: (TOTAL_PITCHES - 1 - note.pitch) * NOTE_HEIGHT + 1,
                   width: Math.max(note.duration * beatWidth - 2, 6), height: NOTE_HEIGHT - 2, boxSizing: 'border-box',
                   background: `${track.color}${sel.has(note.id) ? 'ff' : 'cc'}`,
                   border: `1px solid ${sel.has(note.id) ? '#fff' : track.color}`, borderRadius: 2,
-                  cursor: tool === 'erase' ? 'not-allowed' : 'grab', display: 'flex', alignItems: 'center', paddingLeft: 3, overflow: 'hidden', opacity: 0.45 + (note.velocity / 127) * 0.55
+                  cursor: tool === 'erase' ? 'not-allowed' : 'grab', display: 'flex', alignItems: 'center', paddingLeft: 3, overflow: 'hidden', opacity: sel.has(note.id) ? 1 : 0.52 + (note.velocity / 127) * 0.48
                 }}>
-                {note.lyric && <span style={{ fontSize: 9, color: 'white', whiteSpace: 'nowrap' }}>{note.lyric}</span>}
+                {(note.lyric || note.duration * beatWidth >= 32) && <span>{note.lyric || noteName(note.pitch)}</span>}
                 <div style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: EDGE, cursor: 'ew-resize' }} />
               </div>
             ))}
@@ -479,7 +518,7 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
                 border: '1px solid var(--accent-light)', background: 'color-mix(in srgb, var(--accent) 15%, transparent)', pointerEvents: 'none', zIndex: 4 }} />
             )}
             {clip && playheadX >= 0 && playheadX <= gridWidth && (
-              <div style={{ position: 'absolute', left: playheadX, top: 0, bottom: 0, width: 2, background: 'var(--accent)', pointerEvents: 'none', zIndex: 2 }} />
+              <div style={{ position: 'absolute', left: playheadX, top: 0, bottom: 0, width: 2, background: '#e7edf5', pointerEvents: 'none', zIndex: 2 }} />
             )}
           </div>
         </div>
@@ -504,6 +543,7 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
                 return (
                   <div key={n.id} title={trf('Velocity {v}', { v: n.velocity })}
                     onPointerDown={(e) => {
+                      if (e.button !== 0) return
                       e.stopPropagation()
                       const ids = on && sel.size > 1 ? [...sel] : [n.id]
                       if (!on) select(n.id)

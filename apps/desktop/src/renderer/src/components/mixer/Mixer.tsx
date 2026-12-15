@@ -6,11 +6,14 @@ import { useProjectStore } from '../../stores/project.store'
 import { useAudioStore } from '../../stores/audio.store'
 import { masterLevel, trackLevel } from '../../audio/engine'
 import { tr } from '../../i18n/tr'
-import { MasterFxBar } from '../timeline/StudioLanes'
+import { InsertSlots, SendSlots, selectChannel, setInserts } from '../timeline/ChannelSlots'
+import { Icon } from '../layout/StudioIcon'
+import { AutomateButton, InstrumentSelect, MASTER_TRACK_ID, FxParams } from '../timeline/StudioLanes'
 import { useUIStore } from '../../stores/ui.store'
-import { applySuggestion, contribution, db as toDb, measureMix, suggest, type MixReport, type MixSuggestion } from '../../audio/mixAssist'
+import { INSERT_LABEL } from '../../audio/fx'
+import { applySuggestion, measureMix, suggest, type MixReport, type MixSuggestion } from '../../audio/mixAssist'
 import { trf } from '../../i18n/tr'
-import type { ReturnTrack, Track } from '../../types'
+import type { InsertFx, ReturnTrack, Track } from '../../types'
 
 const C = {
   strip: 'linear-gradient(180deg, #34404d 0%, #2a333e 45%, #252d37 100%)',
@@ -69,7 +72,7 @@ function Fader({ value, onChange, height = 220 }: { value: number; onChange: (v:
   const travel = height - CAP
   const drag = (e: React.PointerEvent): void => {
     const el = ref.current
-    if (!el) return
+    if (!el || e.button !== 0) return
     el.setPointerCapture(e.pointerId)
     const startY = e.clientY, startPos = pos
     const fine = (ev: PointerEvent): number => (ev.shiftKey ? 0.25 : 1)
@@ -176,7 +179,7 @@ function PanKnob({ value, onChange }: { value: number; onChange: (v: number) => 
   const angle = value * 135
   const drag = (e: React.PointerEvent): void => {
     const el = ref.current
-    if (!el) return
+    if (!el || e.button !== 0) return
     el.setPointerCapture(e.pointerId)
     // drag up / right = right, down / left = left (owner: dragging sideways did nothing)
     const x0 = e.clientX, y0 = e.clientY, v0 = value
@@ -209,79 +212,91 @@ function PanKnob({ value, onChange }: { value: number; onChange: (v: number) => 
 // suggests what to change (owner's choice of five layouts).
 
 const lbl: React.CSSProperties = { fontSize: 9, color: C.label, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase' }
-const panText = (v: number): string => (Math.abs(v) < 0.01 ? 'C' : v > 0 ? `R${Math.round(v * 100)}` : `L${Math.round(-v * 100)}`)
+type EditInsert = (trackId: string, fxId: string) => void
 
-function Card({ track, height, returns, hints, groupName }: { track: Track; height: number; returns: ReturnTrack[]; hints: MixSuggestion[]; groupName?: string }): React.ReactElement {
-  const updateTrack = useProjectStore((s) => s.updateTrack)
-  const setSend = useProjectStore((s) => s.setSend)
+function Output({ channel, height, change, master = false }: {
+  channel: Track | ReturnTrack; height: number; change: (volume: number) => void; master?: boolean
+}): React.ReactElement {
   const peak = useRef<HTMLSpanElement>(null)
-  const fx = track.fx ?? []
-  return (
-    <div style={{ width: 118, flexShrink: 0, borderRadius: 10, border: `1px solid ${C.edge}`, background: `linear-gradient(180deg, ${track.color}2e 0%, #232b35 36%, #1d242c 100%)`,
-      boxShadow: '0 6px 14px rgba(0,0,0,0.45)', display: 'flex', flexDirection: 'column', fontFamily: C.font, overflow: 'hidden', opacity: track.muted ? 0.6 : 1 }}>
-      <div style={{ height: 4, background: track.color }} />
-      <div title={track.name} style={{ padding: '7px 8px 0', color: track.color, fontSize: 13, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{track.name}</div>
-      <div style={{ padding: '0 8px 4px', display: 'flex', alignItems: 'center', gap: 6 }}>
-        <span style={lbl}>{track.type === 'midi' ? 'MIDI' : track.type === 'audio' ? 'Audio' : tr(track.type)}</span>
-        <span style={{ flex: 1 }} />
-        <Key label="M" on={track.muted} color="#ffb020" onClick={() => updateTrack(track.id, { muted: !track.muted })} title={tr('Mute: this track is not heard')} />
-        <Key label="S" on={track.soloed} color="#5ee36a" onClick={() => updateTrack(track.id, { soloed: !track.soloed })} title={tr('Solo: only this track is heard')} />
-      </div>
-      <div style={{ height: 22, padding: '0 8px' }}>
-        {hints.length > 0 && <span title={hints.map((h) => `${h.text}\n${h.why}`).join('\n\n')} style={{ display: 'inline-block', fontSize: 10, color: '#fde68a', border: '1px solid #a16207', borderRadius: 999, padding: '1px 7px', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>⚠ {hints[0].text}</span>}
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'center', gap: 4, padding: '4px 4px 6px', background: 'rgba(0,0,0,0.14)', borderTop: '1px solid rgba(0,0,0,0.3)' }}>
-        <Fader value={track.volume} onChange={(v) => updateTrack(track.id, { volume: Math.min(1, v) })} height={height} />
-        <LedMeter read={() => trackLevel(track.id)} peakRef={peak} height={height} />
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'space-around', padding: '3px 6px', fontSize: 10.5, color: C.text, fontVariantNumeric: 'tabular-nums' }}>
-        <span title={tr('Fader (dB)')}>{fmtDb(gainToDb(track.volume))}</span>
-        <span ref={peak} title={tr('Peak (dB)')} style={{ color: C.orange }}>-∞</span>
-      </div>
-      <div style={{ padding: '2px 0 4px', display: 'flex', justifyContent: 'center', background: C.panel, borderTop: '1px solid #11161b' }}>
-        <PanKnob value={track.pan ?? 0} onChange={(v) => updateTrack(track.id, { pan: v })} />
-      </div>
-      {returns.length > 0 && (
-        <div style={{ padding: '4px 8px', display: 'flex', flexDirection: 'column', gap: 3, background: C.panel, borderTop: '1px solid #11161b' }} title={tr('Sends: how much of this track goes into the reverb or delay (after the fader)')}>
-          {returns.map((r, k) => (
-            <label key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 9.5, color: C.label }}>
-              <span style={{ width: 34, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.effect === 'reverb' ? tr('Reverb') : tr('Delay')} {String.fromCharCode(65 + k)}</span>
-              <input type="range" min={0} max={1} step={0.01} value={track.sends?.[r.id] ?? 0} onChange={(e) => setSend(track.id, r.id, Number(e.target.value))} style={{ flex: 1, minWidth: 0, accentColor: '#0ea5e9', height: 12 }} />
-            </label>
-          ))}
-        </div>
-      )}
-      <div style={{ padding: '6px 8px 8px', display: 'flex', flexDirection: 'column', gap: 4, background: C.panel, borderTop: '1px solid #11161b' }}>
-        <button onClick={() => { useProjectStore.getState().selectTrack(track.id); updateTrack(track.id, { showFx: true }); useUIStore.getState().setActiveView('timeline') }}
-          title={fx.length ? fx.map((f) => (f.type === 'vst' ? f.vst?.name ?? 'VST' : f.type)).join(' · ') + '\n' + tr('Open the effects in the Studio') : tr('No effects yet: open the Studio to add one')}
-          style={{ fontSize: 10, fontFamily: C.font, padding: '2px 6px', borderRadius: 5, cursor: 'pointer', border: `1px solid ${fx.length ? '#3a2f63' : '#2c3540'}`, background: fx.length ? '#1a1530' : 'transparent', color: fx.length ? '#ddd6fe' : C.label }}>
-          {fx.length ? `FX · ${fx.length}` : `+ ${tr('Effect')}`}
-        </button>
-        <span title={tr('Where the sound of this track goes')} style={{ ...lbl, textAlign: 'center' }}>→ {groupName ?? tr('Master')}</span>
-      </div>
+  const read = React.useCallback(() => master ? masterLevel() : trackLevel(channel.id), [channel.id, master])
+  return <>
+    <div className="fader-bank">
+      <Fader value={channel.volume} onChange={v => change(Math.min(1, v))} height={height} />
+      <LedMeter read={read} peakRef={peak} height={height} />
     </div>
-  )
+    <div className="fader-values">
+      <span title={tr('Fader (dB)')}>{fmtDb(gainToDb(channel.volume))}</span>
+      <span ref={peak} title={tr('Peak (dB)')} style={{ color: C.orange }}>-∞</span>
+    </div>
+  </>
 }
 
-/** the master: the same strip as before (fader, LED meter, peak) */
-function MasterStrip({ height }: { height: number }): React.ReactElement {
-  const masterVolume = useAudioStore((s) => s.masterVolume)
-  const setMasterVolume = useAudioStore((s) => s.setMasterVolume)
-  const peak = useRef<HTMLSpanElement>(null)
-  return (
-    <div style={{ width: 112, flexShrink: 0, background: C.strip, borderRadius: 10, border: `1px solid ${C.edge}`, boxShadow: '0 6px 14px rgba(0,0,0,0.5)', display: 'flex', flexDirection: 'column', fontFamily: C.font, overflow: 'hidden' }}>
-      <div style={{ height: 4, background: '#c9d2db' }} />
-      <div style={{ padding: '7px 6px 6px', color: C.text, fontSize: 12.5, fontWeight: 800, textAlign: 'center', letterSpacing: '0.12em' }}>{tr('MASTER')}</div>
-      <div style={{ display: 'flex', justifyContent: 'center', gap: 4, padding: '4px 4px 6px', background: 'rgba(0,0,0,0.14)', borderTop: '1px solid rgba(0,0,0,0.3)' }}>
-        <Fader value={masterVolume} onChange={(v) => setMasterVolume(Math.min(1, v))} height={height} />
-        <LedMeter read={masterLevel} peakRef={peak} height={height} />
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'space-around', padding: '4px 6px 8px', fontSize: 10.5, color: C.text, fontVariantNumeric: 'tabular-nums' }}>
-        <span title={tr('Fader (dB)')}>{fmtDb(gainToDb(masterVolume))}</span>
-        <span ref={peak} title={tr('Peak (dB)')} style={{ color: C.orange }}>-∞</span>
-      </div>
+function Card({ track, height, hints, groupName, edit, master = false }: {
+  track: Track; height: number; hints?: MixSuggestion[]; groupName?: string; edit: EditInsert; master?: boolean
+}): React.ReactElement {
+  const update = (patch: Partial<Track>): void => useProjectStore.getState().updateTrack(track.id, patch)
+  const selected = useProjectStore(s => s.selectedTrackId === track.id)
+  const groups = useProjectStore(s => s.project.tracks).filter(t => t.type === 'group')
+  return <div className={`mix-strip${selected ? ' selected' : ''}${master ? ' master-strip' : ''}`} onPointerDown={() => {
+    if (!master && !selected) { const st = useProjectStore.getState(); st.selectTrack(track.id); st.selectClip(null) }
+  }}>
+    <div className="strip-name" onDoubleClick={() => { if (!master) selectChannel(track.id) }} style={{ color: track.color }} title={track.name}>{track.name}</div>
+    <div className="strip-keys">
+      <span style={lbl}>{master ? tr('Master FX') : track.aiPlayer ? 'AI' : track.type === 'midi' ? 'MIDI' : tr(track.type)}</span>
+      {!master && <><span style={{ flex: 1 }} />
+        <Key label="M" on={track.muted} color="#ffb020" onClick={() => update({ muted: !track.muted })} title={tr('Mute: this track is not heard')} />
+        <Key label="S" on={track.soloed} color="#5ee36a" onClick={() => update({ soloed: !track.soloed })} title={tr('Solo: only this track is heard')} /></>}
     </div>
-  )
+    <div className="strip-patch">
+      {(track.type === 'midi' || track.type === 'instrument') && <InstrumentSelect track={track} />}
+      <InsertSlots track={track} onEdit={edit} />
+      {!master && <SendSlots track={track} />}
+      {!!hints?.length && <span title={hints[0].why}>{hints[0].text}</span>}
+    </div>
+    <Output channel={track} master={master} height={height} change={volume => master ? useAudioStore.getState().setMasterVolume(volume) : update({ volume })} />
+    <div className="strip-pan">{master ? <Icon name="audio" size={27} /> : <PanKnob value={track.pan ?? 0} onChange={pan => update({ pan })} />}</div>
+    {master || track.type === 'group' || !groups.length ? <div className="strip-destination">Stereo Out</div> :
+      <select className="strip-destination" title={`${tr('Output')}: ${groupName ?? 'Stereo Out'}`} value={track.parentId ?? ''} onChange={e => { update({ parentId: e.target.value || undefined }); e.target.blur() }}>
+        <option value="">Stereo Out</option>{groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+      </select>}
+  </div>
+}
+
+function ReturnStrip({ r, height }: { r: ReturnTrack; height: number }): React.ReactElement {
+  const update = (patch: Partial<ReturnTrack>): void => useProjectStore.getState().updateReturn(r.id, patch)
+  return <div className="mix-strip aux-strip">
+    <div className="strip-name" title={r.name}>{r.name}</div>
+    <div className="strip-keys"><span style={{ ...lbl, flex: 1 }}>AUX</span>
+      <Key label="M" on={r.muted} color="#ffb020" onClick={() => update({ muted: !r.muted })} title={tr('Mute')} />
+      <button className="btn btn-ghost" style={{ padding: '0 6px' }} title={tr('Remove this return')} onClick={() => useProjectStore.getState().removeReturn(r.id)}>×</button>
+    </div>
+    <div className="strip-patch">
+      <b>{tr(r.effect === 'delay' ? 'Delay' : 'Reverb')}</b>
+      {r.effect === 'reverb' ? <label>{tr('Decay')} · {(r.decay ?? 2.2).toFixed(1)} s
+        <input type="range" min="0.3" max="8" step="0.1" value={r.decay ?? 2.2} onChange={e => update({ decay: Number(e.target.value) })} /></label> : <>
+        <select title={tr('Delay time in the song tempo')} value={r.delayBeats ?? 0.75} onChange={e => update({ delayBeats: Number(e.target.value) })}>
+          {['1/16','1/8','1/8 ·','1/4','1/4 ·','1/2'].map((label,i) => <option key={label} value={[.25,.5,.75,1,1.5,2][i]}>{label}</option>)}
+        </select>
+        <label>{tr('Feedback')} · {Math.round((r.feedback ?? .4) * 100)}%
+          <input type="range" min="0" max="0.9" step="0.01" value={r.feedback ?? .4} onChange={e => update({ feedback: Number(e.target.value) })} /></label>
+      </>}
+    </div>
+    <Output channel={r} height={height} change={volume => update({ volume })} />
+    <div className="strip-pan"><PanKnob value={r.pan ?? 0} onChange={pan => update({ pan })} /></div>
+    <div className="strip-destination">Stereo Out</div>
+  </div>
+}
+
+function InsertEditor({ track, fx, close }: { track: Track; fx: InsertFx; close: () => void }): React.ReactElement {
+  const set = (patch: Partial<InsertFx>): void => setInserts(track, (track.fx ?? []).map(f => f === fx ? { ...fx, ...patch } : f))
+  return <div style={box}>
+    <div className="editor-caption">
+      <button title={tr('Bypass')} aria-pressed={!fx.on} style={{ color: fx.on ? '#7dbfff' : C.label }} onClick={() => set({ on: !fx.on })}><Icon name="power" /></button>
+      <span className="track-tag">{track.name} · {tr(INSERT_LABEL[fx.type])}</span>
+      <button title={tr('Close')} onClick={close}><Icon name="close" /></button>
+    </div>
+    <div className="fx-parameters"><FxParams track={track} fx={fx} set={set} /><AutomateButton track={track} fx={fx} /></div>
+  </div>
 }
 
 const TARGETS: Array<[number, string]> = [[-14, 'Streaming (−14 LUFS)'], [-16, 'Podcast, quiet (−16 LUFS)'], [-9, 'Loud (−9 LUFS)'], [-23, 'Broadcast (−23 LUFS)']]
@@ -339,38 +354,33 @@ function Assistant({ report, busy, error, onAnalyse, suggestions, applied, onApp
   )
 }
 
-function Returns(): React.ReactElement {
-  const returns = useProjectStore((s) => s.project.returns ?? [])
-  const { addReturn, updateReturn, removeReturn } = useProjectStore.getState()
-  return (
-    <div style={box}>
-      <div style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 6 }}>{tr('Returns')}<span style={{ flex: 1 }} />
-        <button onClick={() => addReturn('reverb')} title={tr('A reverb that many tracks share through their send knobs')} style={{ fontSize: 10, padding: '1px 7px', borderRadius: 999, cursor: 'pointer', border: '1px solid #ffffff44', background: 'transparent', color: C.text }}>+ {tr('Reverb')}</button>
-        <button onClick={() => addReturn('delay')} title={tr('A delay that many tracks share through their send knobs')} style={{ fontSize: 10, padding: '1px 7px', borderRadius: 999, cursor: 'pointer', border: '1px solid #ffffff44', background: 'transparent', color: C.text }}>+ {tr('Delay')}</button>
-      </div>
-      {returns.length === 0 && <div style={{ fontSize: 11, color: C.label, marginTop: 6 }}>{tr('No returns yet: add a reverb or a delay, then turn up the send knob of a track.')}</div>}
-      {returns.map((r) => (
-        <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 7 }}>
-          <span style={{ width: 48, fontSize: 11, color: C.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.name}>{r.name}</span>
-          <input type="range" min={0} max={1} step={0.01} value={r.volume} onChange={(e) => updateReturn(r.id, { volume: Number(e.target.value) })} title={tr('Level of the return')} style={{ flex: 1, minWidth: 0, accentColor: '#0ea5e9' }} />
-          <span style={{ width: 34, fontSize: 10, color: C.label, textAlign: 'right' }}>{fmtDb(gainToDb(r.volume))}</span>
-          <Key label="M" on={r.muted} color="#ffb020" onClick={() => updateReturn(r.id, { muted: !r.muted })} title={tr('Mute')} />
-          <button onClick={() => removeReturn(r.id)} title={tr('Remove this return')} style={{ border: 'none', background: 'transparent', color: C.label, cursor: 'pointer', fontSize: 13 }}>×</button>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 export function Mixer(): React.ReactElement {
   const tracks = useProjectStore((s) => s.project.tracks)
   const returns = useProjectStore((s) => s.project.returns ?? [])
+  const [details, setDetails] = useState(() => window.innerWidth >= 1280)
+  const [focus, setFocus] = useState<{ trackId: string; fxId: string }>()
+  const edit: EditInsert = (trackId, fxId) => { setDetails(true); setFocus({ trackId, fxId }) }
+  const volume = useAudioStore(s => s.masterVolume)
+  const masterFx = useProjectStore(s => s.project.masterFx)
+  const master: Track = { id: MASTER_TRACK_ID, name: tr('MASTER'), volume, fx: masterFx, type: 'audio', pan: 0, muted: false, soloed: false, clips: [], color: '#cbd5e1' }
+  const owner = focus?.trackId === MASTER_TRACK_ID ? master : tracks.find(t => t.id === focus?.trackId)
+  const focusedFx = owner?.fx?.find(f => f.id === focus?.fxId)
   const box0 = useRef<HTMLDivElement>(null)
-  const [h, setH] = useState(240)
+  const selected = useProjectStore(s => s.selectedTrackId)
+  React.useLayoutEffect(() => {
+    const box = box0.current
+    const strip = box?.querySelector<HTMLElement>('.mix-strip.selected')
+    if (!box || !strip) return
+    const x = strip.getBoundingClientRect().left - box.getBoundingClientRect().left
+    const right = box.clientWidth - (box.querySelector<HTMLElement>('.master-strip')?.offsetWidth ?? 0) - 8
+    if (x < 0) box.scrollLeft += x - 5
+    else if (x + strip.offsetWidth > right) box.scrollLeft += x + strip.offsetWidth - right
+  }, [selected, details])
+  const [h, setH] = useState(110)
   useEffect(() => {
     const el = box0.current
     if (!el) return
-    const ro = new ResizeObserver(() => setH(Math.max(110, Math.min(380, el.clientHeight - 34 - (250 + returns.length * 20)))))
+    const ro = new ResizeObserver(() => setH(Math.max(74, Math.min(380, el.clientHeight - 308))))
     ro.observe(el)
     return () => ro.disconnect()
   }, [returns.length])
@@ -394,40 +404,39 @@ export function Mixer(): React.ReactElement {
   const take = (s: MixSuggestion): void => { applySuggestion(s); setApplied((a) => new Set(a).add(s.id)) }
   const takeAll = (): void => { for (const s of suggestions) if (s.kind !== 'info' && !applied.has(s.id)) take(s) }
   const hintsOf = (id: string): MixSuggestion[] => suggestions.filter((s) => s.kind !== 'info' && !applied.has(s.id) && s.tracks.includes(id))
-  void contribution; void toDb
 
-  const shown = tracks.filter((t) => t.type !== 'group')
+  const shown = tracks
   const issues = suggestions.filter((s) => s.kind !== 'info' && !applied.has(s.id))
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'radial-gradient(ellipse at 40% 0%, #20262d 0%, #121519 70%)', fontFamily: C.font }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 6px', borderBottom: '1px solid #11161b', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 18, fontWeight: 800, color: C.text }}>{tr('Mixer')}</span>
+      <div className="editor-caption"><Icon name="aux" />{tr('Mixer')}
         <span style={{ fontSize: 11, color: C.label, border: '1px solid #2a3340', borderRadius: 999, padding: '2px 9px' }}>{trf('{n} tracks · {r} returns', { n: shown.length, r: returns.length })}</span>
+        <button onClick={() => useProjectStore.getState().addReturn('reverb')}>+ {tr('Reverb')}</button>
+        <button onClick={() => useProjectStore.getState().addReturn('delay')}>+ {tr('Delay')}</button>
         <span style={{ flex: 1 }} />
+        <button aria-pressed={details} onClick={() => setDetails(!details)}><Icon name="inspector" size={14} />{tr('Mix assistant')}</button>
         {issues.length > 0 && <span style={{ fontSize: 11, color: '#fde68a', border: '1px solid #a16207', borderRadius: 999, padding: '2px 9px' }}>⚠ {issues.length === 1 ? tr('1 suggestion') : trf('{n} suggestions', { n: issues.length })}</span>}
-        <button disabled={!!busy} onClick={issues.length > 1 ? takeAll : () => void analyse()} style={{ border: 'none', borderRadius: 999, padding: '6px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer', background: 'linear-gradient(90deg, #7c3aed, #db2777)', color: '#fff', opacity: busy ? 0.6 : 1 }}>
-          ✦ {issues.length > 1 ? tr('Balance the whole mix') : tr('Measure my mix')}
-        </button>
+        <button onClick={() => useUIStore.getState().setActiveView(useUIStore.getState().editor)} title={tr('Close') + ' (X)'}><Icon name="close" /></button>
       </div>
       <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
         {/* the tracks scroll sideways (scroll bar, or the mouse wheel over the cards); the master stays next to them */}
-        <div ref={box0} className="mixer-scroll" onWheel={(e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY }}
-          style={{ display: 'flex', flex: 1, minWidth: 0, minHeight: 0, overflowX: 'auto', overflowY: 'hidden', padding: '6px 4px 6px 6px', gap: 4, alignItems: 'flex-start' }}>
-          {shown.length === 0 && (
+        <div ref={box0} className="mixer-scroll" onWheel={(e) => { if (e.currentTarget.scrollHeight <= e.currentTarget.clientHeight && !(e.target as HTMLElement).closest('.strip-patch') && Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY }}
+          style={{ display: 'flex', flex: 1, minWidth: 0, minHeight: 0, overflow: 'auto', padding: '6px 4px 6px 6px', gap: 4, alignItems: 'flex-start' }}>
+          {shown.length === 0 && !returns.length && (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1, color: 'var(--text-muted)' }}>{tr('No tracks yet. Add tracks in the Studio.')}</div>
           )}
           {shown.map((t) => (
-            <Card key={t.id} track={t} height={h} returns={returns} hints={hintsOf(t.id)} groupName={tracks.find((g) => g.id === t.parentId)?.name} />
+            <Card key={t.id} edit={edit} track={t} height={h} hints={hintsOf(t.id)} groupName={tracks.find((g) => g.id === t.parentId)?.name} />
           ))}
+          {returns.map(r => <ReturnStrip key={r.id} r={r} height={h} />)}
+          <Card master edit={edit} track={master} height={h} />
         </div>
-        <div style={{ flexShrink: 0, padding: '6px 4px 6px 2px' }}><MasterStrip height={h} /></div>
-        <div style={{ width: 268, flexShrink: 0, padding: '6px 6px 6px 2px', display: 'flex', flexDirection: 'column', gap: 6, minHeight: 0 }}>
+        {details && <div className="mix-summary" style={{ width: 248, flexShrink: 0, padding: '6px 6px 6px 2px', display: 'flex', flexDirection: 'column', gap: 6, minHeight: 0 }}>
+          {owner && focusedFx && <InsertEditor track={owner} fx={focusedFx} close={() => setFocus(undefined)} />}
           <Loudness mix={report?.mix ?? null} target={target} setTarget={choose} />
           <Assistant report={report} busy={busy} error={error} onAnalyse={() => void analyse()} suggestions={suggestions} applied={applied} onApply={take} onApplyAll={takeAll} />
-          <Returns />
-        </div>
+        </div>}
       </div>
-      <MasterFxBar />
     </div>
   )
 }

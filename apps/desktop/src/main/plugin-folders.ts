@@ -27,7 +27,7 @@ export function pluginFolders(platform: string = process.platform, home: string 
     const audioPlugins = 'Library/Audio/Plug-Ins'
     return [
       posix.join(home, audioPlugins, 'VST3'), `/${audioPlugins}/VST3`,
-      posix.join(home, audioPlugins, 'VST'), `/${audioPlugins}/VST`
+      posix.join(home, audioPlugins, 'Components'), `/${audioPlugins}/Components`
     ]
   }
   return [

@@ -853,6 +853,10 @@ async function installSep(py: PythonCmd | null, torchVariant: string, log: (l: s
       return { ok: false, error: 'Installing audio-separator failed (see log).' }
     }
   }
+  // audio-separator 0.49.1 imports audioread without declaring it. Install it in the separator environment (#379).
+  if (await run(sepPython(), ['-m', 'pip', 'install', 'audioread'], log) !== 0) {
+    return { ok: false, error: 'Installing audioread for fast vocal separation failed (see log).' }
+  }
   // torchvision arrives with audio-separator and often does not match this PyTorch — the first split would
   // then fail with "operator torchvision::nms does not exist". Install the one from the same index
   // (removing it is no option here: audio-separator's onnx2torch imports torchvision).

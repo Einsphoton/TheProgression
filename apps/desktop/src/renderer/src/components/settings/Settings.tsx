@@ -511,6 +511,9 @@ function AboutTab(): React.ReactElement {
       <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6 }}>
         {tr('Optional song model:')} <a href="https://acemusic.ai" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>ACE Music</a> (ACE Music v1 Flash, Community License).
       </div>
+      <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6 }}>
+        {tr('Before publishing a track, check the model licence and the rights to any lyrics, voices or samples you used.')} <a href="https://github.com/pierrecinema/ai-music-studio/wiki/Rights-on-Your-Tracks" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>{tr('Model licences and track rights')}</a>
+      </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {link('home', tr('Project page'))}
         {link('releases', tr('All versions'))}

@@ -7,6 +7,11 @@ import type { View } from '../types'
 
 interface UIState {
   activeView: View
+  editor: 'timeline' | 'piano-roll'
+  newTrackOpen: false | 'midi' | 'audio' | 'ai' | 'aux'
+  mixerHeight: number
+  pianoExpanded: boolean
+  transcriptionOpen: boolean
   theme: Theme
   sidebarWidth: number
   timelineHeight: number
@@ -57,15 +62,20 @@ export const useUIStore = create<UIState>()(
   persist(
     (set) => ({
       activeView: 'timeline',
+      editor: 'timeline',
+      newTrackOpen: false,
+      pianoExpanded: false,
+      transcriptionOpen: false,
+      mixerHeight: 424,
       libraryTab: 'tracks',
-      panelHeight: 320,
+      panelHeight: 360,
       setPanelHeight: (panelHeight) => set({ panelHeight }),
       setLibraryTab: (libraryTab) => set({ libraryTab }),
       theme: 'dark',
       sidebarWidth: 220,
       timelineHeight: 240,
       pianoRollVisible: true,
-      zoom: 1,
+      zoom: 0.4,
       scrollX: 0,
       scrollY: 0,
       language: 'en',
@@ -85,7 +95,7 @@ export const useUIStore = create<UIState>()(
       setTool: (tool) => set({ tool }),
       setSingingToMidi: (singingToMidi) => set({ singingToMidi }),
       setCreatePrefill: (createPrefill) => set({ createPrefill }),
-      chatOpen: true,
+      chatOpen: false,
       setChatOpen: (chatOpen) => set({ chatOpen }),
       setShortcutPreset: (shortcutPreset) => set({ shortcutPreset }),
       setCustomKeys: (customKeys) => set({ customKeys }),
@@ -94,13 +104,12 @@ export const useUIStore = create<UIState>()(
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       previousView: 'timeline',
       // remember where we came from so Settings can be closed again (never Settings itself)
-      setActiveView: (activeView) =>
-        set((s) => ({
-          activeView,
-          previousView: s.activeView !== activeView && s.activeView !== 'settings' ? s.activeView : s.previousView
-        })),
-      closeSettings: () =>
-        set((s) => (s.activeView === 'settings' ? { activeView: s.previousView || 'timeline' } : s)),
+      setActiveView: (activeView) => set((s) => {
+        if (activeView === 'ai-chat') return { chatOpen: true, activeView: s.editor }
+        const editor = activeView === 'timeline' || activeView === 'piano-roll' ? activeView : s.editor
+        return { activeView, editor, previousView: activeView === s.activeView ? s.previousView : s.activeView }
+      }),
+      closeSettings: () => set((s) => s.activeView === 'settings' ? { activeView: s.previousView } : s),
       setTheme: (theme) => set({ theme }),
       setLanguage: (language) => set({ language }),
       setZoom: (zoom) => set({ zoom }),
@@ -112,6 +121,12 @@ export const useUIStore = create<UIState>()(
       merge: (saved, cur) => {
         const s = { ...cur, ...(saved as Partial<UIState>) }
         if (!['dark', 'light', 'rack'].includes(s.theme)) s.theme = 'dark'
+        // Dialogs and other project-specific tools must not reopen on a different project.
+        s.transcriptionOpen = false
+        s.newTrackOpen = false
+        s.aiTrackId = undefined
+        s.pianoExpanded = false
+        s.activeView = s.editor = s.activeView === 'piano-roll' ? 'piano-roll' : 'timeline'
         return s
       }
     }

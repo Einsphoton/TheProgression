@@ -11,17 +11,17 @@ import { useMusicJob, watchExternalJobs } from './stores/musicJob.store'
 import { useUIStore } from './stores/ui.store'
 import { useProjectStore } from './stores/project.store'
 import { TopBar } from './components/layout/TopBar'
-import { Sidebar } from './components/layout/Sidebar'
+import { Icon } from './components/layout/StudioIcon'
+import { ChannelTab } from './components/timeline/ChannelTab'
+import { NewTracks } from './components/timeline/NewTracks'
 import { PianoRoll } from './components/piano-roll/PianoRoll'
 import { Timeline } from './components/timeline/Timeline'
 import { AiInstruments } from './components/instruments/AiInstruments'
 import { Mixer } from './components/mixer/Mixer'
+import { AudioToMidi } from './components/audio-to-midi/AudioToMidi'
 import { VocalEditor } from './components/vocal-editor/VocalEditor'
 import { AIChat } from './components/ai-chat/AIChat'
 import { ComingSoon } from './components/common/ComingSoon'
-import { StemSplitter } from './components/stem-splitter/StemSplitter'
-import { AudioToMidi } from './components/audio-to-midi/AudioToMidi'
-import { VideoComposer } from './components/video-composer/VideoComposer'
 import { Settings } from './components/settings/Settings'
 import { CreateMusic } from './components/create/CreateMusic'
 import { Library } from './components/library/Library'
@@ -32,7 +32,6 @@ import { AskTextDialog } from './components/common/AskText'
 import { FeedbackButton } from './components/common/Feedback'
 import { CrashPrompt } from './components/common/CrashPrompt'
 import { Mastering } from './components/mastering/Mastering'
-import { KaraokeExport } from './components/karaoke/KaraokeExport'
 import { watchHostDevice } from './audio/output'
 import { RackPanel } from './components/layout/RackPanel'
 import { tr, trf } from './i18n/tr'
@@ -134,6 +133,30 @@ function usePluginWatch(): void {
   }, [])
 }
 
+function PianoSource(): React.ReactElement {
+  const tracks = useProjectStore(s => s.project.tracks)
+  const trackId = useProjectStore(s => s.selectedTrackId)
+  const clipId = useProjectStore(s => s.selectedClipId)
+  const midi = tracks.filter(t => t.type !== 'audio' && t.type !== 'group')
+  const current = midi.find(t => t.id === trackId)
+  const regions = current?.clips.filter(c => !c.audioFile) ?? []
+  const st = useProjectStore.getState()
+  return <div className="piano-source">
+    {!!midi.length && <select aria-label={tr('Track')} value={current?.id ?? ''} style={{ color: current?.color }} onChange={e => {
+      const t = midi.find(t => t.id === e.target.value)
+      if (t) { st.selectTrack(t.id); st.selectClip(t.clips.find(c => !c.audioFile)?.id ?? null) }
+      e.target.blur()
+    }}>
+      {!current && <option disabled value="">{tr('Select a MIDI track')}</option>}
+      {midi.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+    </select>}
+    {regions.length > 1 && <select aria-label={tr('Clip')} value={regions.find(c => c.id === clipId)?.id ?? regions[0].id}
+      onChange={e => { st.selectClip(e.target.value); e.target.blur() }}>
+      {regions.map(c => <option key={c.id} value={c.id}>{c.name || 'MIDI'} · {tr('Beat')} {Number((c.startTime + 1).toFixed(2))}</option>)}
+    </select>}
+  </div>
+}
+
 export default function App(): React.ReactElement {
   const { theme } = useUIStore()
   // an older version may have stored the removed 'music-gen' view
@@ -141,7 +164,6 @@ export default function App(): React.ReactElement {
   const [hw, setHw] = useState<HardwareInfo | null>(null)
   usePluginWatch()
   const chatOpen = useUIStore((s) => s.chatOpen)
-  const setChatOpen = useUIStore((s) => s.setChatOpen)
   const [base, setBase] = useState('')
   const setActiveView = useUIStore(s => s.setActiveView)
 
@@ -174,13 +196,8 @@ export default function App(): React.ReactElement {
 
   const renderPanel = () => {
     switch (activeView) {
-      case 'piano-roll':    return <PianoRoll />
-      case 'mixer':         return <Mixer />
       case 'vocal-editor':  return <VocalEditor />
       case 'instruments':   return <AiInstruments />
-      case 'ai-chat':       return <AIChat />
-      case 'stem-splitter': return <StemSplitter />
-      case 'audio-to-midi': return <AudioToMidi />
       case 'video-composer':return <ComingSoon name={tr('Video Composer')} icon="🎬" />
       case 'create':        return <CreateMusic />
       case 'library':       return <Library />
@@ -194,61 +211,54 @@ export default function App(): React.ReactElement {
     }
   }
 
-  // These views need room: they use the whole main area instead of the strip under the timeline
-  const panelHeight = useUIStore((st) => st.panelHeight)
-  const FULL_VIEWS = ['create', 'library', 'mixer', 'settings', 'mastering', 'karaoke', 'stem-splitter', 'audio-to-midi', 'video-composer', 'ai-chat', 'vocal-editor', 'instruments', 'cloud']
+  const { editor, sidebarOpen, panelHeight, mixerHeight, pianoExpanded, newTrackOpen } = useUIStore()
+  const track = useProjectStore(s => s.project.tracks.find(t => t.id === s.selectedTrackId))
   const panel = renderPanel()
-  const fullView = FULL_VIEWS.includes(activeView)
-
+  const transcription = useUIStore(s => s.transcriptionOpen)
+  const piano = editor === 'piano-roll'
+  const mixer = activeView === 'mixer'
+  const back = (): void => activeView === 'settings' ? useUIStore.getState().closeSettings() : setActiveView(editor)
   return (
     <div className="app-shell">
       <TopBar />
-
       <div className="app-body">
-        <Sidebar />
-
+        {sidebarOpen && <ChannelTab onClose={useUIStore.getState().toggleSidebar} />}
         <main className="app-main">
-          {fullView ? (
-            <div style={{ flex: 1, minHeight: 0, overflow: 'auto', background: 'var(--bg-primary)' }}>{panel}</div>
-          ) : (
-            <Timeline fill={!panel} />
-          )}
-
-          {/* Bottom panel — shows the active view under the timeline */}
-          {!fullView && panel && <PanelResizer />}
-          {!fullView && panel && (
-            <div style={{
-              flex: '0 0 auto',
-              height: panelHeight,
-              borderTop: '1px solid var(--border-mid)',
-              background: 'var(--bg-secondary)',
-              overflow: 'hidden',
-              display: 'flex',
-              flexDirection: 'column'
-            }}>
-              {panel}
+          <div className="arrangement" hidden={piano && pianoExpanded && !mixer}><Timeline /></div>
+          {piano && <section className="piano-pane" hidden={mixer} style={pianoExpanded ? { flex: 1 } : { height: panelHeight, maxHeight: 'calc(100% - 140px)' }}>
+            {!pianoExpanded && <PanelResizer />}
+            <div className="editor-caption"><Icon name="midi" /> Piano Roll <PianoSource />
+              <button title={tr('Expand / restore')} onClick={() => useUIStore.setState({ pianoExpanded: !pianoExpanded })}><Icon name="expand" size={14} /></button>
+              <button title={tr('Close')} onClick={() => setActiveView('timeline')}><Icon name="close" /></button>
             </div>
-          )}
+            <div className="piano-body"><PianoRoll compact={!pianoExpanded} /></div>
+          </section>}
+          {mixer && <section className="floating-mixer" style={{ height: mixerHeight }}>
+            <PanelResizer mixer /><Mixer />
+          </section>}
         </main>
+        {(activeView === 'instruments' || transcription) && <div className="studio-shade" />}
+        {panel && <section className={`tool-window${activeView === 'instruments' ? ' player-window' : ''}`}>
+          <div className="editor-caption">
+            <button onClick={back}>‹ {tr('Back')}</button>
+            <span className="track-tag">{activeView === 'instruments' ? track?.name : ''}</span>
+            <button onClick={back} title={tr('Close')}><Icon name="close" /></button>
+          </div>
+          <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>{panel}</div>
+        </section>}
+        {transcription && <section className="tool-window transcription-window" role="dialog" aria-label={tr('Transcribe full song by instrument…')}>
+          <div className="editor-caption"><Icon name="midi" /><span className="track-tag">{tr('Transcribe full song by instrument…')}</span>
+            <button onClick={() => useUIStore.setState({ transcriptionOpen: false })} title={tr('Close')}><Icon name="close" /></button>
+          </div>
+          <div style={{ flex: 1, minHeight: 0 }}><AudioToMidi /></div>
+        </section>}
+        {newTrackOpen && <NewTracks />}
 
         {/* Hardware rack look: the effects of the selected track as rack modules */}
         {theme === 'rack' && ['timeline', 'piano-roll', 'mixer'].includes(activeView) && <RackPanel />}
 
         {/* AI Chat sidebar */}
-        <div className={`ai-chat-sidebar${chatOpen ? '' : ' collapsed'}`}>
-          {/* Toggle button */}
-          <div style={{
-            padding: '8px 10px', borderBottom: '1px solid var(--border-mid)',
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between'
-          }}>
-            <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-              {tr('AI Assistant')}
-            </span>
-            <button
-              onClick={() => setChatOpen(false)}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', fontSize: 14, lineHeight: 1 }}
-            >×</button>
-          </div>
+        <div className={`ai-chat-sidebar${chatOpen ? '' : ' collapsed'}`} hidden={!chatOpen}>
           <div style={{ flex: 1, overflow: 'hidden' }}>
             <AIChat compact />
           </div>
@@ -269,22 +279,22 @@ export default function App(): React.ReactElement {
 }
 
 // The line between the Studio and the panel under it: drag it up or down to share the height.
-function PanelResizer(): React.ReactElement {
-  const setPanelHeight = useUIStore((s) => s.setPanelHeight)
+function PanelResizer({ mixer = false }: { mixer?: boolean }): React.ReactElement {
+  const setPanelHeight = (h: number): void => useUIStore.setState(mixer ? { mixerHeight: h } : { panelHeight: h })
   const start = React.useRef<{ y: number; h: number } | null>(null)
   return (
     <div title={tr('Drag to resize the Studio and the panel below (double-click: default)')}
-      style={{ flex: '0 0 auto', height: 6, cursor: 'row-resize', background: 'var(--border-mid)', position: 'relative', zIndex: 5 }}
-      onDoubleClick={() => setPanelHeight(320)}
+      className="editor-resize"
+      onDoubleClick={() => setPanelHeight(mixer ? 424 : 360)}
       onPointerDown={(e) => {
         (e.target as HTMLElement).setPointerCapture(e.pointerId)
-        start.current = { y: e.clientY, h: useUIStore.getState().panelHeight }
+        start.current = { y: e.clientY, h: e.currentTarget.parentElement!.clientHeight }
       }}
       onPointerMove={(e) => {
         if (!start.current) return
         const max = Math.max(160, window.innerHeight - 220)       // keep some Studio visible
-        setPanelHeight(Math.round(Math.min(max, Math.max(120, start.current.h + (start.current.y - e.clientY)))))
+        setPanelHeight(Math.round(Math.min(max, Math.max(mixer ? 280 : 200, start.current.h + (start.current.y - e.clientY)))))
       }}
-      onPointerUp={() => { start.current = null }} />
+      onLostPointerCapture={() => { start.current = null }} />
   )
 }

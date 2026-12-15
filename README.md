@@ -29,9 +29,18 @@ Windows 可在应用内下载，保存工程后点击「重启并安装」。mac
 - **ACE Music V1 Flash** 安装并启动 [ACE Music](https://acemusic.ai) 应用，然后在模型列表选择 ACE Music v1 Flash。上游说明需要 NVIDIA 显卡。
 - **YuE2** 直接连接加载了 YuE2 权重的 yue2.cpp 服务。默认地址为 `http://127.0.0.1:8087`，具体命令见 [YuE2 连接说明](docs/progression-engines.md)。
 
-当前基座已合入 AI Music Studio 1.0.122。
+当前基座已合入 AI Music Studio 1.0.122，并同步了截至 1.0.127 的创作草稿保留、模型许可提示和快速人声分离安装修复。
 
 ## 开发与打包
+
+安装 Node.js 22（含 npm）后，在桌面版仓库根目录双击启动开发版。
+
+| 平台 | 启动文件 |
+| --- | --- |
+| Windows | `Start-Dev-Windows.bat` |
+| macOS | `Start-Dev-macOS.command` |
+
+也可以在根目录执行 `node start-dev.cjs`。如果正式版正在运行，请先退出。首次启动会下载开发依赖和 Electron，随后打开应用窗口。保存前端代码后会自动刷新，修改主进程或预加载代码会重启 Electron。启动日志保留在终端，按 F12 可以打开开发者工具。AI 后端和模型可从「设置 → AI 引擎」安装。
 
 ```sh
 pnpm install --frozen-lockfile

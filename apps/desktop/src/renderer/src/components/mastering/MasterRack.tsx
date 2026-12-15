@@ -2,7 +2,7 @@ import { usePluginsStore } from '../../stores/plugins.store'
 import { onVstChange, showVstEditor, vstFailure } from '../../audio/vst/host'
 import { masterPlayer } from '../../audio/master/player'
 import type { VstRef } from '../../types'
-import { isInstrumentLike } from '../../audio/vst/host'
+import { isInstrumentLike, type PluginInfo } from '../../audio/vst/host'
 import React, { useState } from 'react'
 import { SLOT_LABEL, TARGETS, defaultChain, slotDefaults, type BandParams, type Chain, type Slot, type SlotType } from '../../audio/master/chain'
 import { useMasteringStore } from '../../stores/mastering.store'
@@ -15,6 +15,8 @@ import { Plate } from './hw/Plate'
 import { MultibandPlate } from './hw/MultibandPlate'
 import { RackView } from './hw/rackView'
 import { tr, trf } from '../../i18n/tr'
+import { isInsertPlugin } from '../../lib/pluginList'
+import { PluginPicker } from '../common/PluginPicker'
 
 // The processing chain: slots that can be switched off, moved and removed, each with its controls; the limiter with
 // the "Louder" control and the loudness target at the end; presets.
@@ -270,12 +272,15 @@ export function MasterRack({ chain, onChange, target, onTarget, onReachTarget, r
     const id = `${type}${Date.now().toString(36)}`
     onChange({ ...chain, slots: [...chain.slots, slotDefaults(type, id)] })
   }
-  const plugins = usePluginsStore((st) => st.plugins.filter((p) => !isInstrumentLike(p) && !st.off.includes(p.id)))
+  const all = usePluginsStore((st) => st.plugins)
+  const off = usePluginsStore((st) => st.off)
+  const plugins = React.useMemo(() => {
+    const disabled = new Set(off)
+    return all.filter((p) => !disabled.has(p.id) && isInsertPlugin(p) && !isInstrumentLike(p))
+  }, [all, off])
   const pluginsLoaded = usePluginsStore((st) => st.loaded)
   React.useEffect(() => { if (!pluginsLoaded) void usePluginsStore.getState().load() }, [pluginsLoaded])
-  const addPlugin = (pid: string): void => {
-    const p = plugins.find((x) => x.id === pid)
-    if (!p) return
+  const addPlugin = (p: PluginInfo): void => {
     const id = `vst${Date.now().toString(36)}`
     const vst: VstRef = { pluginId: p.id, name: p.name, vendor: p.vendor, format: p.format, xml: p.xml, arch: p.arch }
     onChange({ ...chain, slots: [...chain.slots, { id, type: 'vst', on: true, p: { vst } }] })
@@ -330,14 +335,7 @@ export function MasterRack({ chain, onChange, target, onTarget, onReachTarget, r
         <button className="btn btn-ghost" style={small} disabled={!presetName.trim()} onClick={() => { savePreset(presetName.trim()); setPresetName('') }}>{tr('Save')}</button>
         {presets[presetName.trim()] && <button className="btn btn-ghost" style={small} onClick={() => deletePreset(presetName.trim())}>{tr('Delete')}</button>}
         <span style={{ flex: 1 }} />
-        {/* the plugins have their own menu with a label in front, so they are easy to find */}
-        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-light)' }}>VST</span>
-        <select value="" title={tr('Put one of your VST plugins into the chain (Settings → Plugins searches for them)')}
-          onChange={(e) => { const v = e.target.value; if (v) addPlugin(v); e.target.value = '' }} style={{ fontSize: 11, borderColor: 'var(--accent)' }}>
-          <option value="">{tr('+ VST plugin…')}</option>
-          {plugins.map((p) => <option key={p.id} value={p.id}>{p.name}{p.vendor ? ` (${p.vendor})` : ''} · {p.format}{p.arch === 'x86' ? ' · 32-bit' : ''}</option>)}
-          {!plugins.length && <option value="" disabled>{tr('None yet: Settings → Plugins')}</option>}
-        </select>
+        <PluginPicker label={tr('+ Plugin…')} plugins={plugins} onPlugin={addPlugin} style={{ fontSize: 11 }} />
         <select value="" onChange={(e) => { const v = e.target.value; if (v) add(v as SlotType); e.target.value = '' }} style={{ fontSize: 11 }}>
           <option value="">{tr('+ Add…')}</option>
           {(Object.keys(SLOT_LABEL) as SlotType[]).filter((k) => k !== 'vst').map((k) => <option key={k} value={k}>{tr(SLOT_LABEL[k])}</option>)}

@@ -1,3 +1,5 @@
+import type { BassStyle, DrumStyle, GuitarStyle } from '../lib/band'
+
 export type TrackType = 'vocal' | 'instrument' | 'audio' | 'midi' | 'group'
 
 export interface Note {
@@ -20,6 +22,8 @@ export interface Track {
   soloed: boolean
   clips: Clip[]
   voiceId?: string
+  aiPlayer?: 'drums' | 'bass' | 'guitar' | 'orchestra' | 'soloist' // session player on a MIDI track
+  aiVoice?: string
   instrumentId?: string
   parentId?: string           // inside this group track (its sound goes through the group)
   collapsed?: boolean         // group tracks: children hidden in the Studio
@@ -63,7 +67,7 @@ export interface VstRef {
   pluginId: string                        // the host's identifier of the plugin (format, name, file)
   name: string
   vendor: string
-  format: string                          // VST3 or VST2
+  format: string                          // VST3, VST2, or AU
   xml: string                             // the host's plugin description
   state?: string                          // the plugin's own settings (base64), saved with the project
   arch?: 'x64' | 'x86'                    // a 32-bit plugin runs in the 32-bit plugin host
@@ -91,7 +95,15 @@ export interface ReturnTrack {
 
 export interface LoopRange { start: number; end: number; enabled: boolean }
 
+export interface PlayerSettings {
+  source: 'song' | 'typed'; typed: string; bars: number; perChord: number; seed: number
+  drum: { style: DrumStyle; intensity: number; fills: 0 | 4 | 8; humanize: number; swing: number }
+  bass: { style: BassStyle; intensity: number; humanize: number }
+  gtr: { style: GuitarStyle; intensity: number; humanize: number; distorted: boolean }
+}
+
 export interface Clip {
+  performance?: PlayerSettings
   id: string
   startTime: number   // in beats
   duration: number    // in beats
@@ -164,4 +176,4 @@ export interface StemResult {
   guitar?: string
 }
 
-export type View = 'audio-to-midi' | 'library' | 'timeline' | 'piano-roll' | 'mixer' | 'vocal-editor' | 'instruments' | 'ai-chat' | 'stem-splitter' | 'video-composer' | 'create' | 'mastering' | 'karaoke' | 'cloud' | 'settings'
+export type View = 'library' | 'timeline' | 'piano-roll' | 'mixer' | 'vocal-editor' | 'instruments' | 'ai-chat' | 'video-composer' | 'create' | 'mastering' | 'karaoke' | 'cloud' | 'settings'

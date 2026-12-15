@@ -1,3 +1,4 @@
+import { Icon } from '../layout/StudioIcon'
 import { tr, trf } from '../../i18n/tr'
 import React, { useState, useRef, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -59,7 +60,7 @@ export function AIChat({ compact = false }: AIChatProps): React.ReactElement {
   }
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       send()
     }
@@ -76,7 +77,7 @@ export function AIChat({ compact = false }: AIChatProps): React.ReactElement {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--bg-secondary)' }}>
       {/* Header */}
       <div style={{ padding: '10px 12px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{ fontSize: 16 }}>✦</span>
+        <Icon name="ai" size={16} />
         <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>{t('aiChat.title')}</span>
         <div style={{ flex: 1 }} />
         <div style={{
@@ -90,6 +91,7 @@ export function AIChat({ compact = false }: AIChatProps): React.ReactElement {
         }}>
           {tr(PROVIDER_LABEL[provider])}
         </div>
+        {compact && <button className="btn btn-ghost" style={{ padding: 3 }} aria-label={tr('Close')} onClick={() => useUIStore.getState().setChatOpen(false)}><Icon name="close" size={13} /></button>}
       </div>
 
       {/* Messages */}

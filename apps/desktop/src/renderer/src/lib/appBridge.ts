@@ -11,6 +11,7 @@ import { useAudioStore } from '../stores/audio.store'
 import { useUIStore } from '../stores/ui.store'
 import { isInstrumentLike, type PluginInfo } from '../audio/vst/host'
 import { FREE_PLUGINS } from './freeCatalog'
+import { isInsertPlugin } from './pluginList'
 import { PACK_INSTRUMENTS } from '../audio/soundbank'
 import { isDrumSound, TIMBRES } from '../audio/synth'
 import { INSERT_PARAMS, INSERT_LABEL, insertDefaults, RETURN_DEFAULTS } from '../audio/fx'
@@ -24,7 +25,7 @@ type Args = Record<string, any>   // eslint-disable-line @typescript-eslint/no-e
 
 const KEYS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 const FLATS: Record<string, string> = { Db: 'C#', Eb: 'D#', Gb: 'F#', Ab: 'G#', Bb: 'A#' }
-const VIEWS: View[] = ['audio-to-midi', 'library', 'timeline', 'piano-roll', 'mixer', 'vocal-editor', 'instruments', 'ai-chat', 'stem-splitter', 'video-composer', 'create', 'mastering', 'karaoke', 'settings']
+const VIEWS: View[] = ['library', 'timeline', 'piano-roll', 'mixer', 'vocal-editor', 'instruments', 'ai-chat', 'video-composer', 'create', 'mastering', 'karaoke', 'settings']
 const TRACK_TYPES: TrackType[] = ['midi', 'audio', 'vocal', 'instrument', 'group']
 
 const proj = (): ReturnType<typeof useProjectStore.getState>['project'] => useProjectStore.getState().project
@@ -64,7 +65,7 @@ function clipOf(t: Track, ref: unknown): Clip {
 
 function pluginOf(name: string, want: 'instrument' | 'midi' | 'effect' | 'any'): PluginInfo {
   const st = usePluginsStore.getState()
-  const all = st.plugins.filter((p) => !st.off.includes(p.id))
+  const all = st.plugins.filter((p) => isInsertPlugin(p) && !st.off.includes(p.id))
   const n = name.toLowerCase()
   const hits = all.filter((p) => p.name.toLowerCase().includes(n) || `${p.vendor} ${p.name}`.toLowerCase().includes(n))
   if (!hits.length) throw new Error(`No plugin "${name}" found. Search for plugins in Settings → Plugins first. Found: ${all.map((p) => p.name).slice(0, 40).join(', ') || 'none'}`)
@@ -325,7 +326,7 @@ const HANDLERS: Record<string, (a: Args) => unknown | Promise<unknown>> = {
   // ── plugins and instruments ──
   list_plugins: (a) => {
     const st = usePluginsStore.getState()
-    const all = st.plugins.filter((p) => !st.off.includes(p.id))
+    const all = st.plugins.filter((p) => isInsertPlugin(p) && !st.off.includes(p.id))
     const kind = a.kind ?? 'all'
     const pick = all.filter((p) => kind === 'all' || (kind === 'midi' ? isMidiPlugin(p) : kind === 'instrument' ? isInstrumentLike(p) && !isMidiPlugin(p) : !isInstrumentLike(p) && !isMidiPlugin(p)))
     return {

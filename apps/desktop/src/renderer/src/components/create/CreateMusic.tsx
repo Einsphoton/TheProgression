@@ -335,16 +335,23 @@ function SingerVoiceSelect({ value, onChange }: { value: string; onChange: (v: s
   )
 }
 
+type CreateMode = 'simple' | 'studio' | 'loop' | 'remix'
+
+// The Create view unmounts on navigation. Keep the draft for this app session.
+let createDraft: { params: MusicParams; mode: CreateMode; advancedOpen: boolean } | undefined
+let shouldApplyEngineDefaults = true
+
 export function CreateMusic(): React.ReactElement {
   const [favEngine, setFavEngine] = useState<string>(readFavEngine)
-  const [p, setP] = useState<MusicParams>(() => { const fav = readFavEngine(); return fav ? { ...DEFAULT_PARAMS, engine: fav } : DEFAULT_PARAMS })
+  const [p, setP] = useState<MusicParams>(() => createDraft?.params ?? { ...DEFAULT_PARAMS, engine: favEngine || DEFAULT_PARAMS.engine })
   const toggleFavEngine = (): void => {
     const next = favEngine === p.engine ? '' : p.engine
     try { if (next) localStorage.setItem(FAV_ENGINE_KEY, next); else localStorage.removeItem(FAV_ENGINE_KEY) } catch { /* private mode */ }
     setFavEngine(next)
   }
-  const [mode, setModeRaw] = useState<'simple' | 'studio' | 'loop' | 'remix'>('studio')
-  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [mode, setModeRaw] = useState<CreateMode>(() => createDraft?.mode ?? 'studio')
+  const [advancedOpen, setAdvancedOpen] = useState(() => createDraft?.advancedOpen ?? false)
+  useEffect(() => { createDraft = { params: p, mode, advancedOpen } }, [p, mode, advancedOpen])
   const [engine, setEngine] = useState<EngineState | null>(null)
   const [engineError, setEngineError] = useState('')
   const [browserOpen, setBrowserOpen] = useState(false)
@@ -389,7 +396,7 @@ export function CreateMusic(): React.ReactElement {
     setP((s) => ({ ...s, [k]: v })), [])
   // Loop is a mode of its own (one of our main functions): it makes loops, instrumental by default; the other modes
   // make songs
-  const setMode = (m: 'simple' | 'studio' | 'loop' | 'remix'): void => {
+  const setMode = (m: CreateMode): void => {
     setModeRaw(m)
     if (m === 'remix') setP((s) => ({ ...s, loop: false, sourceTask: 'cover', instrumental: false, acapella: false }))
     if (m === 'loop') setP((s) => ({ ...s, loop: true, instrumental: s.loop ? s.instrumental : true, acapella: false, bpm: s.bpm || '120' }))
@@ -402,6 +409,7 @@ export function CreateMusic(): React.ReactElement {
     useUIStore.getState().setCreatePrefill(null)
     if (prefill.settings) {                       // a song made since 1.0.8: all its settings, to see, change and render again
       const next = paramsFromSettings(prefill.settings, prefill)
+      shouldApplyEngineDefaults = false
       setP(next); setModeRaw(next.loop ? 'loop' : 'studio')
       return
     }
@@ -431,18 +439,18 @@ export function CreateMusic(): React.ReactElement {
     }
   }, [])
 
-  const enginesLoaded = useRef(false)
+  const watchingEngines = useRef(false)
   const checkingEngines = useRef(false)
   const loadEngines = useCallback(() => {
-    if (checkingEngines.current || document.hidden) return
+    if (!watchingEngines.current || checkingEngines.current || document.hidden) return
     checkingEngines.current = true
     void api.music.engines().then((r) => {
+      if (!watchingEngines.current) return
       setEngines(r.engines)
       setGpuModels(r.gpu_path ? r.gpu_models : [])
-      // first visit on a small PC: start with the model that gives a track in reasonable time
-      // a favourite model that is gone or cannot be used here: start with the recommended one instead
-      if (enginesLoaded.current) return
-      enginesLoaded.current = true
+      // Apply the startup recommendation once. Later engine checks keep the draft's selected model.
+      if (!shouldApplyEngineDefaults) return
+      shouldApplyEngineDefaults = false
       const fav = readFavEngine()
       if (fav && !r.engines.some((e) => e.id === fav && e.usable)) setP((cur) => (cur.engine === fav ? { ...cur, engine: r.recommended || 'ace-step' } : cur))
       else if (!fav && !localStorage.getItem('ams-engine-chosen') && r.recommended) setP((cur) => (cur.engine === 'ace-step' ? { ...cur, engine: r.recommended } : cur))
@@ -452,11 +460,13 @@ export function CreateMusic(): React.ReactElement {
   useEffect(() => {
     refreshLoras().catch((e) => setError(String(e)))
     void loadStatus()
+    watchingEngines.current = true
     window.addEventListener(ENGINE_CONNECTIONS_CHANGED, loadEngines)
     window.addEventListener('focus', loadEngines)
     document.addEventListener('visibilitychange', loadEngines)
     const timer = window.setInterval(loadEngines, 15000)
     return () => {
+      watchingEngines.current = false
       window.removeEventListener(ENGINE_CONNECTIONS_CHANGED, loadEngines)
       window.removeEventListener('focus', loadEngines)
       document.removeEventListener('visibilitychange', loadEngines)
@@ -678,7 +688,7 @@ export function CreateMusic(): React.ReactElement {
             style={{ fontSize: 11, color: 'var(--orange)', whiteSpace: 'nowrap' }}>● {tr('Low-memory mode')}</span>
         )}
         <div style={{ marginLeft: 'auto' }}>
-          <MiniSeg value={mode} onChange={(v) => setMode(v as 'simple' | 'studio' | 'loop' | 'remix')}
+          <MiniSeg value={mode} onChange={(v) => setMode(v as CreateMode)}
             options={[['simple', tr("Simple")], ['studio', tr("Studio")], ['loop', `⟳ ${tr("Loops")}`], ['remix', `⇄ ${tr("Remix")}`]]}
             title={tr("Simple and Studio make songs; Loops makes loops of exactly 1 to 16 bars that repeat without a gap")} />
         </div>
@@ -807,10 +817,15 @@ export function CreateMusic(): React.ReactElement {
                   ))}
                 </select>
                 <button type="button" onClick={toggleFavEngine} aria-pressed={favEngine === p.engine}
-                  title={favEngine === p.engine ? tr("This is your favourite model: Create starts with it. Click to remove the star.") : tr("Make this model your favourite: Create starts with it every time.")}
+                  title={favEngine === p.engine ? tr('Remove as favourite model') : tr('Use this model by default in new sessions')}
                   style={{ width: 26, height: 26, flexShrink: 0, padding: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-input)', border: '1px solid var(--border-mid)', borderRadius: 4, fontSize: 15, lineHeight: 1, color: favEngine === p.engine ? '#ff9500' : 'var(--text-muted)' }}>★</button>
                 </div>
               </RackRow>
+            )}
+            {cur && /non-commercial only/i.test(cur.license) && (
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', padding: '2px 8px 6px', lineHeight: 1.5 }}>
+                <strong>{tr('Non-commercial use only')}</strong> · <a href="https://github.com/pierrecinema/ai-music-studio/wiki/Rights-on-Your-Tracks" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>{tr('Model licences and track rights')}</a>
+              </div>
             )}
             {p.engine === 'ace-music-flash' && (
               <div style={{ fontSize: 11, color: 'var(--text-muted)', padding: '2px 8px 6px', lineHeight: 1.5 }}>

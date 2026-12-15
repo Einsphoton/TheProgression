@@ -1,4 +1,3 @@
-import { nanoid } from 'nanoid'
 import { useAudioStore } from '../stores/audio.store'
 import { useProjectStore } from '../stores/project.store'
 import { useUIStore } from '../stores/ui.store'
@@ -17,7 +16,7 @@ import { EXPORT_EVENT, reportOpen } from '../components/layout/FileMenu'
 import { diagWrite } from '../lib/diagLog'
 import {
   addMarkerAtPlayhead, consolidate, copySelection, crossfade, cutSelection, deleteSelection, duplicateSelection, groupSelectedTracks,
-  jumpMarker, loopToSelection, pasteClipboard, selectAll,
+  jumpMarker, loopToSelection, pasteClipboard, selectAll, pianoFocus, editPianoNotes, duplicateTrack,
   toggleAutomationLane, toggleLoop, togglePunch
 } from '../components/timeline/studioOps'
 
@@ -29,27 +28,12 @@ function selectedTrack(): Track | undefined {
 
 function toggleView(view: 'piano-roll' | 'mixer'): void {
   const ui = useUIStore.getState()
-  ui.setActiveView(ui.activeView === view ? 'timeline' : view)
+  ui.setActiveView(ui.activeView === view ? (view === 'mixer' ? ui.editor : 'timeline') : view)
 }
 
 function duplicateSelectedTrack(): void {
   const track = selectedTrack()
-  if (!track) return
-  const copy: Track = {
-    ...track,
-    id: nanoid(),
-    name: `${track.name} copy`,
-    clips: track.clips.map((c) => ({
-      ...c,
-      id: nanoid(),
-      notes: c.notes?.map((n) => ({ ...n, id: nanoid() })),
-    })),
-  }
-  const store = useProjectStore.getState()
-  const index = store.project.tracks.findIndex((t) => t.id === track.id)
-  const tracks = [...store.project.tracks]
-  tracks.splice(index + 1, 0, copy)
-  useProjectStore.setState({ project: { ...store.project, tracks }, selectedTrackId: copy.id })
+  if (track) duplicateTrack(track, `${track.name} ${tr('Copy')}`)
 }
 
 function addTrack(type: Track['type']): void {
@@ -88,7 +72,7 @@ function noteClip(): { trackId: string; clipId: string; notes: Note[] } | null {
 function nudge(direction: 1 | -1): void {
   const st = useProjectStore.getState()
   const step = nudgeStep() * direction
-  if (useUIStore.getState().activeView === 'piano-roll' && st.selectedNoteIds.length) {
+  if (pianoFocus.active && useUIStore.getState().activeView === 'piano-roll' && st.selectedNoteIds.length) {
     const nc = noteClip()
     if (!nc) return
     for (const n of nc.notes) {
@@ -210,9 +194,17 @@ const HANDLERS: Record<string, () => void> = {
   'zoom.out': () => zoom(-1),
 
   'view.pianoRoll': () => toggleView('piano-roll'),
+  'track.new': () => useUIStore.setState({ newTrackOpen: 'midi' }),
+  'view.inspector': () => useUIStore.getState().toggleSidebar(),
   'view.mixer': () => toggleView('mixer'),
   'view.settings': () => useUIStore.getState().setActiveView('settings'),
-  'view.closeSettings': () => useUIStore.getState().closeSettings(),
+  'view.closeSettings': () => {
+    const ui = useUIStore.getState()
+    if (ui.activeView === 'settings') ui.closeSettings()
+    else if (ui.activeView === 'mixer') ui.setActiveView(ui.editor)
+    else if (ui.activeView === 'piano-roll' && ui.pianoExpanded) useUIStore.setState({ pianoExpanded: false })
+    else if (ui.activeView !== ui.editor) ui.setActiveView(ui.editor)
+  },
   'view.fullscreen': toggleFullscreen,
 
 }
@@ -222,6 +214,7 @@ export function runAction(id: string): boolean {
   if (!handler) return false
   diagWrite('action', id)
   markStep()
+  if (pianoFocus.active && useUIStore.getState().activeView === 'piano-roll' && editPianoNotes(id)) return true
   handler()
   return true
 }

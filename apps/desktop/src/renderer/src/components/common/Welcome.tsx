@@ -75,7 +75,7 @@ export function Welcome(): React.ReactElement | null {
   const slow = cap?.features.filter((f) => f.status === 'slow').length ?? 0
 
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 9800, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+    <div className="welcome-overlay" role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, zIndex: 9800, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
       <div style={{ width: 'min(560px, 100%)', maxHeight: '100%', overflow: 'auto', background: 'var(--bg-primary)', border: '1px solid var(--border-mid)', borderRadius: 12, padding: 22, display: 'flex', flexDirection: 'column', gap: 12 }}>
         {rec && (
           <div style={{ border: '1px solid var(--orange)', borderRadius: 8, padding: 12 }}>
@@ -92,24 +92,21 @@ export function Welcome(): React.ReactElement | null {
 
         <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)' }}>{tr('Welcome to {name}').replace('{name}', 'The Progression')}</div>
         <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-          {tr('Found a problem or have an idea? Press Feedback at the bottom right: your reports make the app better.')}
           {cap
             ? <> {tr('Your computer:')} <b>{cap.label.split(':')[0]}</b>. {ready} {tr('features run well,')} {slow} {tr('run slowly (see Settings → Hardware).')}</>
             : <> {tr('Checking your computer…')}</>}
         </div>
 
-        <ol style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: 'var(--text-primary)', lineHeight: 1.9 }}>
-          <li><b>{tr('Install the AI engines')}</b> {tr('once: Settings → AI Engines. Nothing generates before this.')}</li>
-          <li><b>{tr('Create music')}</b> {tr('makes a song from a description. Every song is saved in the')} <b>{tr('Library')}</b> {tr('automatically.')}</li>
-          <li>{tr('The')} <b>{tr('Studio')}</b> {tr('plays and edits audio and MIDI: drag audio files in, move and trim clips, mix, then')} <b>{tr('File → Export')}</b>.</li>
-          <li>{tr('Press')} <b>{tr('Ctrl+S')}</b> {tr('to save your project. Unsaved work is backed up every 30 seconds.')}</li>
-          <li>{tr('Something wrong? Press')} <b>{tr('Feedback')}</b> {tr('at the bottom right: it prepares a report with your system details.')}</li>
-        </ol>
-
+        <div className="welcome-workflows">
+          <b>Studio</b><span>{tr('Add a track or drag in audio and MIDI files.')}</span>
+          <b>Piano Roll</b><span>{tr('Double-click a MIDI region to edit its notes.')}</span>
+          <b>{tr('Mixer')} · X</b><span>{tr('Adjust effects and sends without leaving the arrangement.')}</span>
+          <b>{tr('Audio')}</b><span>{tr('Right-click an audio region to split stems or convert it to MIDI.')}</span>
+        </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn btn-primary" onClick={goSettings}>{tr('Install AI engines')}</button>
-          <button className="btn btn-ghost" onClick={() => go('create')}>{tr('Create music')}</button>
+          <button className="btn btn-primary" onClick={() => { go('timeline'); useUIStore.setState({ newTrackOpen: 'midi' }) }}>+ {tr('New Tracks')}</button>
           <button className="btn btn-ghost" onClick={() => go('timeline')}>{tr('Start in the Studio')}</button>
+          <button className="btn btn-ghost" onClick={goSettings}>{tr('Install AI engines')}</button>
           <span style={{ flex: 1 }} />
           <button className="btn btn-ghost" onClick={close}>{tr('Close')}</button>
         </div>

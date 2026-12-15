@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from '../brand/identity'
 // Saving, opening and autosaving projects (.ams = JSON), recent projects, and the window title.
 import { collectVstStates } from '../audio/vst/host'
 import { tr } from '../i18n/tr'
@@ -191,6 +192,6 @@ useProjectStore.subscribe((s, prev) => {
 
 useProjectStore.subscribe(
   (s) => [s.project.name, s.dirty, s.filePath] as const,
-  ([name, dirty]) => { document.title = `${dirty ? '• ' : ''}${name} – AI Music Studio` },
+  ([name, dirty]) => { document.title = `${dirty ? '• ' : ''}${name} – ${PRODUCT_NAME}` },
   { equalityFn: (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2] }
 )

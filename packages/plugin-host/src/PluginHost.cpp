@@ -66,6 +66,13 @@ static juce::var obj() { return juce::var (new juce::DynamicObject()); }
 static juce::var fail (const juce::String& e) { auto o = obj(); o.getDynamicObject()->setProperty ("ok", false); o.getDynamicObject()->setProperty ("error", e); return o; }
 static juce::var okay() { auto o = obj(); o.getDynamicObject()->setProperty ("ok", true); return o; }
 
+static juce::String formatLabel (const juce::String& name)
+{
+    if (name == "VST") return "VST2";
+    if (name == "AudioUnit") return "AU";
+    return name;
+}
+
 static juce::var describe (const juce::PluginDescription& d)
 {
     auto o = obj();
@@ -73,7 +80,7 @@ static juce::var describe (const juce::PluginDescription& d)
     p->setProperty ("id", d.createIdentifierString());
     p->setProperty ("name", d.name);
     p->setProperty ("vendor", d.manufacturerName);
-    p->setProperty ("format", d.pluginFormatName == "VST" ? juce::String ("VST2") : d.pluginFormatName);
+    p->setProperty ("format", formatLabel (d.pluginFormatName));
     p->setProperty ("category", d.category);
     p->setProperty ("isInstrument", d.isInstrument);
     p->setProperty ("file", d.fileOrIdentifier);
@@ -191,7 +198,7 @@ void PluginHost::onText (std::shared_ptr<WsConnection> conn, const juce::String&
         juce::StringArray paths, known;
         if (auto* a = msg.getProperty ("paths", {}).getArray()) for (auto& v : *a) paths.add (v.toString());
         if (auto* a = msg.getProperty ("known", {}).getArray()) for (auto& v : *a) known.add (v.toString());
-        scan (conn, id, paths, known);
+        scan (conn, id, paths, known, (bool) msg.getProperty ("includeAudioUnits", false));
         return;
     }
     // everything else runs on the message thread (plugins expect that for loading, state and editors)
@@ -209,7 +216,7 @@ juce::var PluginHost::handle (std::shared_ptr<WsConnection>, const juce::var& ms
     if (cmd == "formats")
     {
         juce::Array<juce::var> f;
-        for (auto* fmt : formats.getFormats()) f.add (fmt->getName() == "VST" ? juce::String ("VST2") : fmt->getName());
+        for (auto* fmt : formats.getFormats()) f.add (formatLabel (fmt->getName()));
         auto o = okay(); o.getDynamicObject()->setProperty ("formats", f); return o;
     }
     if (cmd == "load")
@@ -560,8 +567,10 @@ void PluginHost::onBinary (std::shared_ptr<WsConnection> conn, const juce::Memor
 }
 
 // ── scanning ───────────────────────────────────────────────────────────────────
+static constexpr auto audioUnitRegistry = "macOS Audio Unit registry";
+
 // One child process per file: a plugin that crashes while being scanned only takes that child down.
-int PluginHost::scanOne (const juce::String& formatName, const juce::String& file)
+int PluginHost::scanOne (const juce::String& formatName, const juce::String& file, const juce::String& outputFile)
 {
     juce::AudioPluginFormatManager fm;
     fm.addDefaultFormats();
@@ -569,8 +578,22 @@ int PluginHost::scanOne (const juce::String& formatName, const juce::String& fil
     {
         if (fmt->getName() != formatName) continue;
         juce::OwnedArray<juce::PluginDescription> found;
-        fmt->findAllTypesForFile (found, file);
-        for (auto* d : found)
+        if (formatName == "AudioUnit" && file == audioUnitRegistry)
+        {
+            for (const auto& identifier : fmt->searchPathsForPlugins ({}, false, false))
+                fmt->findAllTypesForFile (found, identifier);
+        }
+        else
+        {
+            fmt->findAllTypesForFile (found, file);
+        }
+        if (outputFile.isNotEmpty())
+        {
+            juce::Array<juce::var> descriptions;
+            for (auto* d : found) descriptions.add (describe (*d));
+            if (! juce::File (outputFile).replaceWithText (juce::JSON::toString (descriptions, true))) return 4;
+        }
+        else for (auto* d : found)
         {
             std::cout << std::endl << "PLUGIN " << juce::JSON::toString (describe (*d), true).toStdString() << std::endl;
         }
@@ -590,10 +613,10 @@ namespace
     };
 }
 
-void PluginHost::scan (std::shared_ptr<WsConnection> conn, int id, juce::StringArray paths, juce::StringArray known)
+void PluginHost::scan (std::shared_ptr<WsConnection> conn, int id, juce::StringArray paths, juce::StringArray known, bool includeAudioUnits)
 {
     if (scanThread && scanThread->isThreadRunning()) { auto r = fail ("a search is already running"); r.getDynamicObject()->setProperty ("id", id); conn->sendText (juce::JSON::toString (r, true)); return; }
-    scanThread = std::make_unique<ScanThread> ([this, conn, id, paths, known] (juce::Thread& self)
+    scanThread = std::make_unique<ScanThread> ([this, conn, id, paths, known, includeAudioUnits] (juce::Thread& self)
     {
         // all plugin files in the folders, per format
         struct Item { juce::String format, file; };
@@ -601,14 +624,17 @@ void PluginHost::scan (std::shared_ptr<WsConnection> conn, int id, juce::StringA
         auto hostExe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
         auto host32 = hostExe.getSiblingFile (hostExe.getFileNameWithoutExtension() + "32" + hostExe.getFileExtension());
         juce::Array<Item> items;
+        bool hasAudioUnits = false;
         for (auto* fmt : formats.getFormats())
         {
+            if (fmt->getName() == "AudioUnit") { hasAudioUnits = true; continue; }
             juce::FileSearchPath sp;
             for (auto& p : paths) if (juce::File::isAbsolutePath (p) && juce::File (p).isDirectory()) sp.add (juce::File (p));
             if (sp.getNumPaths() == 0) sp = fmt->getDefaultLocationsToSearch();
             for (auto& f : fmt->searchPathsForPlugins (sp, true, false))
                 if (! known.contains (f)) items.add ({ fmt->getName(), f });
         }
+        if (includeAudioUnits && hasAudioUnits) items.add ({ "AudioUnit", audioUnitRegistry });
         juce::Array<juce::var> plugins, failed;
         auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFullPathName();
         for (int i = 0; i < items.size() && ! self.threadShouldExit(); ++i)
@@ -626,47 +652,46 @@ void PluginHost::scan (std::shared_ptr<WsConnection> conn, int id, juce::StringA
                 if (! host32.existsAsFile())
                 {
                     auto f = obj(); f.getDynamicObject()->setProperty ("file", items[i].file);
-                    f.getDynamicObject()->setProperty ("format", items[i].format == "VST" ? juce::String ("VST2") : items[i].format);
+                    f.getDynamicObject()->setProperty ("format", formatLabel (items[i].format));
                     f.getDynamicObject()->setProperty ("reason", "32-bit plugin, but the 32-bit plugin host is missing");
                     failed.add (f);
                     continue;
                 }
                 runner = host32.getFullPathName();
             }
-            juce::StringArray args { runner, "--scan-one", items[i].format, items[i].file };
-            bool ok = child.start (args, juce::ChildProcess::wantStdOut);
-            juce::String out;
+            // Reading a silent child's stdout blocks on POSIX. A result file also keeps vendor output
+            // separate from the scan data, so the watchdog can stop a stuck plugin on every platform.
+            juce::TemporaryFile resultFile (".json");
+            juce::StringArray args { runner, "--scan-one", items[i].format, items[i].file, resultFile.getFile().getFullPathName() };
+            bool ok = child.start (args, 0);
+            bool timedOut = false;
             if (ok)
             {
-                auto until = juce::Time::getMillisecondCounter() + 60000;
-                while (child.isRunning() && juce::Time::getMillisecondCounter() < until && ! self.threadShouldExit())
+                const auto start = juce::Time::getMillisecondCounter();
+                for (;;)
                 {
-                    char buf[4096]; int n = child.readProcessOutput (buf, sizeof (buf));
-                    if (n > 0) out += juce::String::fromUTF8 (buf, n); else juce::Thread::sleep (20);
-                }
-                if (child.isRunning()) { child.kill(); ok = false; }
-                else out += child.readAllProcessOutput();
-            }
-            int added = 0;
-            // a plugin may print its own text while it is checked, also on the same line: take what follows "PLUGIN "
-            // and keep it only if it is a complete description with a name
-            for (auto& line : juce::StringArray::fromLines (out))
-            {
-                auto at = line.indexOf ("PLUGIN {");
-                if (at < 0) continue;
-                auto d = juce::JSON::parse (line.substring (at + 7));
-                if (auto* o = d.getDynamicObject(); o != nullptr && o->getProperty ("name").toString().isNotEmpty())
-                {
-                    plugins.add (d); ++added;
+                    if (child.waitForProcessToFinish (25)) break;
+                    if (juce::Time::getMillisecondCounter() - start >= 60000 || self.threadShouldExit())
+                    {
+                        child.kill();
+                        child.waitForProcessToFinish (1000);
+                        timedOut = true;
+                        break;
+                    }
                 }
             }
-            if (! ok || added == 0)
+            if (self.threadShouldExit()) break;
+            auto result = juce::JSON::parse (resultFile.getFile());
+            if (auto* entries = result.getArray(); entries != nullptr && ! entries->isEmpty())
             {
-                auto f = obj(); f.getDynamicObject()->setProperty ("file", items[i].file);
-                f.getDynamicObject()->setProperty ("format", items[i].format == "VST" ? juce::String ("VST2") : items[i].format);
-                f.getDynamicObject()->setProperty ("reason", ok ? "no plugin found in this file" : "the plugin crashed or did not answer while being checked");
-                failed.add (f);
+                plugins.addArray (*entries);
+                continue;
             }
+            auto f = obj(); f.getDynamicObject()->setProperty ("file", items[i].file);
+            f.getDynamicObject()->setProperty ("format", formatLabel (items[i].format));
+            const auto reason = timedOut ? "plugin scan timed out" : result.isArray() ? "no plugin found in this file" : "plugin scan process failed";
+            f.getDynamicObject()->setProperty ("reason", reason);
+            failed.add (f);
         }
         auto r = okay(); auto* p = r.getDynamicObject();
         p->setProperty ("id", id); p->setProperty ("plugins", plugins); p->setProperty ("failed", failed);

@@ -1,11 +1,11 @@
-# AMS Plugin Host: loads VST3 and VST2 plugins for AI Music Studio and processes audio for the app over a local
+# AMS Plugin Host: loads VST3, VST2 (with FST headers), and Audio Units on macOS over a local
 # WebSocket (see docs/VST-PLAN.md). Built with JUCE 7 (GPL-3.0, like the app).
 #
 #   cmake -B build -DJUCE_DIR=/path/to/JUCE [-DAMS_FST_DIR=/path/to/FST] [-DAMS_BUILD_TEST_PLUGIN=ON]
 #   cmake --build build --config Release
 #
 # VST2 hosting needs VST2 headers; the official SDK is no longer distributed, so the free FST headers are used
-# (AMS_FST_DIR). Without them the host loads VST3 only.
+# (AMS_FST_DIR).
 cmake_minimum_required(VERSION 3.22)
 project(AMSPluginHost VERSION 0.50.0)
 
@@ -16,7 +16,7 @@ if(MSVC)
 endif()
 
 set(JUCE_DIR "" CACHE PATH "JUCE 7 source folder (empty: downloaded)")
-set(AMS_FST_DIR "" CACHE PATH "FST folder (free VST2 headers); empty: VST3 only")
+set(AMS_FST_DIR "" CACHE PATH "FST folder (free VST2 headers); empty: no VST2")
 # ASIO output (Windows) needs Steinberg's ASIO SDK (GPL-3 since 2025): the folder that holds common/iasiodrv.h.
 # Without it the host still plays through the other Windows drivers (Windows Audio / WASAPI, DirectSound).
 set(AMS_ASIO_SDK_DIR "" CACHE PATH "ASIO SDK folder (contains common/iasiodrv.h); empty: no ASIO")
@@ -27,7 +27,11 @@ if(JUCE_DIR)
 else()
   include(FetchContent)
   if(APPLE)
-    set(juce_patch PATCH_COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/juce-macos-sdk.cmake")
+    set(juce_patch_script "${CMAKE_CURRENT_SOURCE_DIR}/cmake/juce-macos-sdk.cmake")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${juce_patch_script}")
+    # Changing the patch must invalidate FetchContent's patch stamp in existing build directories.
+    file(SHA256 "${juce_patch_script}" juce_patch_checksum)
+    set(juce_patch PATCH_COMMAND ${CMAKE_COMMAND} -DAMS_JUCE_PATCH_CHECKSUM=${juce_patch_checksum} -P "${juce_patch_script}")
   endif()
   FetchContent_Declare(JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
@@ -89,7 +93,7 @@ target_compile_definitions(AMSPluginHost PRIVATE
   JUCE_ASIO=${AMS_ASIO}
   JUCE_PLUGINHOST_VST3=1
   JUCE_PLUGINHOST_VST=${AMS_VST2}
-  JUCE_PLUGINHOST_AU=0
+  JUCE_PLUGINHOST_AU=$<BOOL:${APPLE}>
   JUCE_PLUGINHOST_LADSPA=0
   JUCE_PLUGINHOST_LV2=0
   JUCE_WEB_BROWSER=0

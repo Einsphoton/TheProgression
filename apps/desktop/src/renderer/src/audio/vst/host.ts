@@ -18,7 +18,9 @@ export interface PluginInfo {
 /** an instrument (plays notes): what the plugin says, its category, no audio input, or a known synth. Some plugins
  *  (newer Dexed builds, for one) do not mark themselves as instruments. */
 export function isInstrumentLike(p: Pick<PluginInfo, 'isInstrument' | 'category' | 'name' | 'inputs' | 'outputs'>): boolean {
-  return p.isInstrument || /instrument|synth|generator|sampler|drum/i.test(p.category ?? '') || (p.inputs === 0 && p.outputs > 0)
+  const category = p.category ?? ''
+  const declaredEffect = /(?:^|\|)(?:fx|effect)(?:\||$)/i.test(category)
+  return p.isInstrument || (!declaredEffect && /instrument|synth|generator|sampler|drum/i.test(category)) || (p.inputs === 0 && p.outputs > 0)
     || /\b(dexed|surge|vital|helm|odin|obxd|tal-?noisemaker|dragonfly synth|zebralette|tyrell|synth1)\b/i.test(p.name ?? '')
 }
 export interface FailedPlugin { file: string; format: string; reason: string }

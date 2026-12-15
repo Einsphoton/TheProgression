@@ -1,5 +1,3 @@
-// Hands a song to the Stem Splitter from another view (Create music, Library, Mastering): the Stem Splitter takes it
-// when it opens (or at once if it is open) and shows it ready to split.
 import { create } from 'zustand'
 import { useUIStore } from './ui.store'
 
@@ -20,11 +18,12 @@ export const useStemHandoff = create<Handoff>()((set, get) => ({
 
 export function sendToAudioToMidi(path: string, stems?: Record<string, string>): void {
   useStemHandoff.setState({ midi: { path, stems } })
-  useUIStore.getState().setActiveView('audio-to-midi')
+  useUIStore.setState({ transcriptionOpen: true })
+  useUIStore.getState().setActiveView('timeline')
 }
 
 export function sendToStemSplitter(path: string, name?: string): void {
   const n = name ?? (path.split(/[\\/]/).pop() ?? path).replace(/\.[^.]+$/, '')
   useStemHandoff.setState({ pending: { path, name: n } })
-  useUIStore.getState().setActiveView('stem-splitter')
+  useUIStore.getState().setActiveView('timeline')
 }
