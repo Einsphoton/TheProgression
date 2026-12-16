@@ -6,7 +6,7 @@ import { Icon } from '../components/layout/StudioIcon'
 import { tr } from '../i18n/tr'
 
 // Grid size, snap switch and quantize: shown in the timeline and in the piano roll.
-export function GridControls({ compact = false, noSnap = false }: { compact?: boolean; noSnap?: boolean }): React.ReactElement {
+export function GridControls({ compact = false, noSnap = false, piano = false }: { compact?: boolean; noSnap?: boolean; piano?: boolean }): React.ReactElement {
   const grid = useUIStore((s) => s.grid)
   const snap = useUIStore((s) => s.snap)
   const setGrid = useUIStore((s) => s.setGrid)
@@ -26,10 +26,10 @@ export function GridControls({ compact = false, noSnap = false }: { compact?: bo
       </select>
       {!noSnap && <SnapButton />}
       <button className="btn btn-ghost" style={{ fontSize: 11, padding: '3px 10px' }}
-        onClick={() => setMsg(quantizeSelection().what)} title={tr('Quantize the selected clip or notes with the saved settings (Ctrl+U)')}>
+        onClick={() => setMsg(quantizeSelection(undefined, piano).what)} title={tr('Quantize the selected clip or notes with the saved settings (Q)')}>
         {tr('Quantize')}
       </button>
-      <button className="btn btn-ghost" style={{ fontSize: 11, padding: '3px 8px' }} onClick={openQuantizeDialog} title={tr('Quantize settings (Ctrl+Shift+U)')}>⚙</button>
+      <button className="btn btn-ghost" style={{ fontSize: 11, padding: '3px 8px' }} onClick={() => openQuantizeDialog(piano)} title={tr('Quantize settings (Ctrl+Shift+U)')}>⚙</button>
       {msg && <span style={{ fontSize: 11, color: 'var(--green)', maxWidth: 360, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={msg}>{msg}</span>}
     </span>
   )
@@ -38,17 +38,18 @@ export function GridControls({ compact = false, noSnap = false }: { compact?: bo
 // The settings window of the quantize command (mounted once in the app).
 export function QuantizeDialog(): React.ReactElement | null {
   const [open, setOpen] = useState(false)
+  const [piano, setPiano] = useState(false)
   const [o, setO] = useState<QuantizeOptions>(loadOptions())
   const [msg, setMsg] = useState<string | null>(null)
 
   useEffect(() => {
-    const show = (): void => { setO({ ...loadOptions(), grid: defaultGridId() }); setMsg(null); setOpen(true) }
+    const show = (e: Event): void => { setPiano((e as CustomEvent<boolean>).detail); setO({ ...loadOptions(), grid: defaultGridId() }); setMsg(null); setOpen(true) }
     window.addEventListener(QUANTIZE_DIALOG_EVENT, show)
     return () => window.removeEventListener(QUANTIZE_DIALOG_EVENT, show)
   }, [])
 
   if (!open) return null
-  const apply = (): void => { saveOptions(o); setMsg(quantizeSelection(o).what) }
+  const apply = (): void => { saveOptions(o); setMsg(quantizeSelection(o, piano).what) }
   return (
     <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 9650, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ width: 'min(400px, 100%)', background: 'var(--bg-primary)', border: '1px solid var(--border-mid)', borderRadius: 10, padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>

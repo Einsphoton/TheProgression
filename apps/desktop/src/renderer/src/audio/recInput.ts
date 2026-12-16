@@ -1,3 +1,4 @@
+import { isArrangementTrack } from '../types'
 // Which input of the audio interface a track records: both as stereo (In 1+2), or one of them as mono (In 1 is the
 // left channel, In 2 the right). A microphone on one input of a stereo interface was recorded hard on one side
 // (user report); as mono it sits in the middle and is panned with the track's pan.
@@ -28,7 +29,7 @@ export function inputChannel(input: RecInput | undefined, count: number): number
 
 /** the track that is armed for recording (the red button in its header), if any */
 export function armedTrack(p: Project): Track | undefined {
-  return p.tracks.find((t) => t.armed && t.type !== 'group')
+  return p.tracks.find((t) => t.armed && t.type !== 'group' && !isArrangementTrack(t.type))
 }
 
 export const canRecordAudio = (t: Track): boolean => t.type === 'audio' || t.type === 'vocal'

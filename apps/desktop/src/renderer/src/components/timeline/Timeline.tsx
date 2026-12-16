@@ -10,15 +10,18 @@ import { useAudioStore } from '../../stores/audio.store'
 import { minMax } from '../../audio/wave'
 import { dbOf, PanKnob, SquareBtn } from './HeaderParts'
 import { bufferOf, failedFiles, loadBuffer, onBuffersChanged, projectEndBeat, secToBeats, seek } from '../../audio/engine'
-import type { Clip, Track } from '../../types'
+import { isArrangementTrack, type ArrangementRegion, type Clip, type Track } from '../../types'
 import { makeMaster, retune, runSyncAll, runSyncSelected, syncOne, useBeatMatch } from '../../beatmatch/store'
 import { minLength, snapBeat, snapDrag } from '../../edit/grid'
 import { runAction } from '../../shortcuts/handlers'
+import { quantizeSelection } from '../../edit/quantize'
 import { GridControls, SnapButton } from '../../edit/GridControls'
 import { EXPORT_EVENT } from '../layout/FileMenu'
 import { beatOfSrc, srcOfBeat, validMarkers } from '../../audio/warp'
-import { barAt, bars, hasTempoChanges } from '../../audio/timemap'
-import { Ruler } from './Ruler'
+import { barAt, bars, beatAtBar, hasTempoChanges } from '../../audio/timemap'
+import { Ruler, SignatureLane } from './Ruler'
+import { ArrangementLane, RegionEditor, folderSummary, updateArrangementRegion, type RegionEdit } from './ArrangementLanes'
+import { useEditorZoom, ZoomSlider } from '../../edit/editorZoom'
 import { Popover, type PopoverSpec } from './Popover'
 import { openPlugin, AutomationHeader, AutomationLane, FxHeader, FxLane, MasterFxBar, MiniMeter, ReturnRow, TakeHeader, TempoLane } from './StudioLanes'
 import { Icon } from '../layout/StudioIcon'
@@ -31,7 +34,7 @@ import { TrackInput } from './TrackInput'
 import { tr, trf } from '../../i18n/tr'
 import { parseMidi, writeMidi } from '../../lib/midiFile'
 import {
-  AUTO_HEIGHT, BEAT_WIDTH, buildRows, TRACK_HEIGHT, groupBigHeight, GROUP_MAX_HEIGHT, HANDLE, HEADER_WIDTH, RULER_HEIGHT, rowHeight, rowTops, TAKE_HEIGHT, TEMPO_HEIGHT, TRACK_MAX_HEIGHT, TRACK_MIN_HEIGHT, trackHeight, trackPointer, openLanes, toggleAutomationLanes, type Row
+  AUTO_HEIGHT, BEAT_WIDTH, buildRows, TRACK_HEIGHT, groupBigHeight, GROUP_MAX_HEIGHT, HANDLE, HEADER_WIDTH, RULER_HEIGHT, rowHeight, rowTops, TAKE_HEIGHT, TEMPO_HEIGHT, SIGNATURE_HEIGHT, TRACK_MAX_HEIGHT, TRACK_MIN_HEIGHT, trackHeight, trackPointer, openLanes, toggleAutomationLanes, visualParent, type Row
 } from './studioLayout'
 import {
   addCycleMarkerFromLoop, addMarkerAtPlayhead, addWarpMarker, beatsLeft, copyRegionsForDrag, duplicateTrack, consolidate, crossfade, groupSelectedTracks, loopToSelection, spbSrcOf, splitIntoStems, convertRegion, togglePunch, toggleLoop
@@ -255,8 +258,9 @@ export function Timeline(): React.ReactElement {
   const project = useProjectStore((s) => s.project)
   const selectedTrackId = useProjectStore((s) => s.selectedTrackId)
   const selectedClipIds = useProjectStore((s) => s.selectedClipIds)
-  const { updateTrack, removeTrack, selectTrack, selectClip, selectClips, toggleClipSelection, updateClip, moveClip, addClip, moveTrack, promoteTake } = useProjectStore.getState()
+  const { updateTrack, removeTrack, selectTrack, selectClip, selectClips, toggleClipSelection, updateClip, moveClip, addClip, promoteTake, updateProject } = useProjectStore.getState()
   const zoom = useUIStore((s) => s.zoom)
+  const trackZoom = useUIStore(s => s.trackZoom)
   const tool = useUIStore((s) => s.tool)
   const setTool = useUIStore((s) => s.setTool)
   // Esc puts the scissors away
@@ -301,11 +305,16 @@ export function Timeline(): React.ReactElement {
   const [frame, setFrame] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const [popover, setPopover] = useState<PopoverSpec | null>(null)
   const [warpClip, setWarpClip] = useState<string | null>(null)
-  const [showTempo, setShowTempo] = useState(() => { try { return localStorage.getItem('ams-show-tempo') === '1' } catch { return false } })
+  const [regionEdit, setRegionEdit] = useState<RegionEdit | null>(null)
+  const [legacyTempoVisible] = useState(() => {
+    try { return localStorage.getItem('ams-show-tempo') === '1' } catch { return false }
+  })
+  const showTempo = project.showTempoTrack ?? (hasTempoChanges(project) || legacyTempoVisible)
+  const showSignature = project.showSignatureTrack ?? !!project.signatures?.length
   const [showMasterFx, setShowMasterFx] = useState(() => { try { return localStorage.getItem('ams-show-master-fx') === '1' } catch { return false } })
   const remember = (k: string, v: boolean): void => { try { localStorage.setItem(k, v ? '1' : '0') } catch { /* storage unavailable */ } }
   const notice = useBeatMatch((s) => s.notice)
-  const [menu, setMenu] = useState<{ x: number; y: number; kind: 'track' | 'clip' | 'take'; trackId: string; clipId?: string; laneId?: string } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; kind: 'track' | 'clip' | 'take' | 'arrangement'; trackId: string; clipId?: string; laneId?: string; beat?: number } | null>(null)
   useEffect(() => {
     if (!menu) return undefined
     const close = (e: Event): void => { if (!(e instanceof KeyboardEvent) || e.key === 'Escape') setMenu(null) }
@@ -325,11 +334,16 @@ export function Timeline(): React.ReactElement {
 
   const bpm = project.bpm || 120
   const beatWidth = BEAT_WIDTH * zoom
-  const totalBeats = Math.max(128, Math.ceil(projectEndBeat(project)) + 32, Math.ceil(project.loop?.end ?? 0) + 16)
+  const arrangementEnd = project.tracks.reduce((end, t) =>
+    (t.regions ?? []).reduce((last, r) => Math.max(last, r.beat + r.duration), end), projectEndBeat(project))
+  const tempoEnd = (project.tempoMap ?? []).reduce((end, t) => Math.max(end, t.beat), 0)
+  const lastSignatureBar = (project.signatures ?? []).reduce((last, sig) => Math.max(last, sig.bar), 0)
+  const totalBeats = Math.max(128, Math.ceil(arrangementEnd) + 32, Math.ceil(project.loop?.end ?? 0) + 16,
+    tempoEnd + 16, lastSignatureBar ? beatAtBar(project, lastSignatureBar) + 16 : 0)
   // zoomed out all the way, the whole song and a few bars after its end fit on the screen (also a long song)
   const fitZoom = (): number => {
     const w = (viewport ? viewport.right - viewport.left : 1200) - HEADER_WIDTH - 20
-    const beats = Math.max(16, Math.ceil(projectEndBeat(project)) + 16)
+    const beats = Math.max(16, Math.ceil(Math.max(arrangementEnd, tempoEnd, beatAtBar(project, lastSignatureBar))) + 16)
     return Math.max(0.01, Math.min(1, w / (beats * BEAT_WIDTH)))
   }
   // Only one background layer per signature change, even in a long song.
@@ -342,15 +356,34 @@ export function Timeline(): React.ReactElement {
   // free = Alt held, or Snap is off; zoomed in the grid is magnetic (edit/grid.ts snapDrag): fine moves between lines
   const snap = (b: number, free: boolean): number => snapDrag(b, free, beatWidth)
   const rows = useMemo(() => buildRows(project), [project])
-  const tops = useMemo(() => rowTops(rows), [rows])
-  const lanesTop = RULER_HEIGHT + (showTempo ? TEMPO_HEIGHT : 0)
+  const tops = useMemo(() => rowTops(rows, trackZoom), [rows, trackZoom])
+  const lanesTop = RULER_HEIGHT + (showTempo ? TEMPO_HEIGHT : 0) + (showSignature ? SIGNATURE_HEIGHT : 0)
+  const annotationRows = rows.flatMap((r, i) => r.kind === 'track' && (r.track.type === 'chord' || r.track.type === 'notepad')
+    ? [{ top: lanesTop + tops[i], bottom: lanesTop + tops[i + 1] }] : [])
+  const zoomAt = useEditorZoom(scrollRef, (axis, factor, at) => {
+    const el = scrollRef.current!
+    if (axis === 'x') {
+      const next = Math.min(MAX_ZOOM, Math.max(minZoom, zoom * factor))
+      if (next === zoom) return
+      setZoom(next)
+      return (el.scrollLeft + at) * next / zoom - at
+    }
+    const next = Math.min(3, Math.max(0.5, trackZoom * factor))
+    if (next === trackZoom) return
+    useUIStore.setState({ trackZoom: next })
+    const pos = el.scrollTop + at
+    const i = rows.findIndex((_, k) => pos >= tops[k] && pos < tops[k + 1])
+    const scaled = rowTops(rows, next)
+    if (i < 0) return el.scrollTop + scaled[rows.length] - tops[rows.length]
+    return scaled[i] + (pos - tops[i]) * (scaled[i + 1] - scaled[i]) / (tops[i + 1] - tops[i]) - at
+  }, HEADER_WIDTH, lanesTop)
   useLayoutEffect(() => {
     const el = scrollRef.current
     const row = el?.querySelector<HTMLElement>('.track-header.chosen')
     if (!el || !row || !el.clientHeight) return
     const top = row.getBoundingClientRect().top - el.getBoundingClientRect().top
-    if (top < RULER_HEIGHT) el.scrollTop += top - RULER_HEIGHT
-    else if (top + row.offsetHeight > el.clientHeight) el.scrollTop += Math.min(top - RULER_HEIGHT, top + row.offsetHeight - el.clientHeight)
+    if (top < lanesTop) el.scrollTop += top - lanesTop
+    else if (top + row.offsetHeight > el.clientHeight) el.scrollTop += Math.min(top - lanesTop, top + row.offsetHeight - el.clientHeight)
   }, [selectedTrackId])
   const selected = new Set(selectedClipIds)
   // selected audio clips (songs, loops, stems): two or more are synced together
@@ -615,12 +648,6 @@ export function Timeline(): React.ReactElement {
 
   // ── view ───────────────────────────────────────────────────────────────────
 
-  const onWheel = (e: React.WheelEvent): void => {
-    if (!e.ctrlKey) return
-    e.preventDefault()
-    setZoom(Math.min(MAX_ZOOM, Math.max(minZoom, +(zoom * (e.deltaY < 0 ? 1.15 : 0.87)).toFixed(4))))
-  }
-
   // with a panel below (mixer, piano roll, ...) the Studio takes the rest of the height; the line between them moves it
   const empty = project.tracks.length === 0
   const selectedAudioClip = (() => {
@@ -645,7 +672,7 @@ export function Timeline(): React.ReactElement {
   const regions = menuTrack?.clips.filter(c => c.audioFile) ?? []
   const region = regions.find(c => c.id === menu?.clipId) ?? (menu?.kind === 'track' ? regions.find(c => selectedClipIds.includes(c.id)) ?? regions[0] : undefined)
   const [sourceId, setSourceId] = useState('')
-  useEffect(() => { setMessage(null); setMenu(null); setWarpClip(null) }, [project.id])
+  useEffect(() => { setMessage(null); setMenu(null); setWarpClip(null); setRegionEdit(null); setPopover(null) }, [project.id])
   const source = menu?.kind === 'track' ? regions.find(c => c.id === sourceId) ?? region : region
   const separate = (trackId: string, clipId: string): void => {
     void run(tr('Separating stems'), () => splitIntoStems(trackId, clipId, (pct, text) => setBusy(`${tr('Separating stems')} ${Math.floor(pct)}% · ${text}`)))
@@ -669,14 +696,63 @@ export function Timeline(): React.ReactElement {
     const el = menuRef.current!
     el.style.left = `${Math.max(6, Math.min(menu.x, window.innerWidth - el.offsetWidth - 8))}px`
     el.style.top = `${Math.max(6, Math.min(menu.y, window.innerHeight - el.offsetHeight - 8))}px`
+    if (menu.kind === 'arrangement') el.querySelector('button')?.focus({ preventScroll: true })
   }, [menu])
   const importFiles = async (): Promise<void> => setMessage((await pickAndImport({ trackId: selectedTrackId ?? undefined })).join(' ') || null)
   const showInspector = (id: string): void => { selectTrack(id); useUIStore.setState({ sidebarOpen: true }) }
 
+  const dropTrack = (id: string, target: Track): void => {
+    const byId = new Map(project.tracks.map(t => [t.id, t]))
+    const source = byId.get(id)
+    if (!source || source.id === target.id) return
+    const seen = new Set([id])
+    for (let ancestor: Track | undefined = target; ancestor; ancestor = visualParent(ancestor, byId)) {
+      if (seen.has(ancestor.id)) return
+      seen.add(ancestor.id)
+    }
+    const grouping = target.type === 'group' && !isArrangementTrack(source.type) && source.type !== 'group'
+    const folderId = target.type === 'folder' ? target.id : grouping ? undefined : target.folderId
+    const canJoinAudioGroup = source.type !== 'group' && !isArrangementTrack(source.type)
+    let parentId = source.parentId
+    if (grouping) parentId = target.id
+    else if (canJoinAudioGroup && !folderId && !source.folderId) parentId = target.parentId
+    const tracks = project.tracks.filter(t => t.id !== id).map(t =>
+      (t.id === folderId || (grouping && t.id === parentId)) && t.collapsed ? { ...t, collapsed: false } : t)
+    tracks.splice(project.tracks.findIndex(t => t.id === target.id), 0, { ...source, folderId, parentId })
+    updateProject({ tracks })
+  }
+
+  const arrangementMenu = (e: React.MouseEvent, track: Track, region?: ArrangementRegion): void => {
+    e.preventDefault(); e.stopPropagation()
+    selectTrack(track.id); selectClip(null)
+    setMenu({ x: e.clientX, y: e.clientY, kind: 'arrangement', trackId: track.id, clipId: region?.id,
+      beat: region?.beat ?? Math.max(0, snap(beatAt(e.clientX), e.altKey)) })
+  }
+
+  const arrangementOptions = (track: Track, target: { beat?: number; clipId?: string }): Array<{ label: string; run: () => void; danger?: boolean }> => {
+    const edit = { trackId: track.id, beat: target.beat ?? 0, id: target.clipId }
+    if (target.clipId) {
+      const id = target.clipId
+      return [
+        { label: track.type === 'chord' ? 'Open Chord Editor…' : 'Edit card…', run: () => setRegionEdit(edit) },
+        { label: 'Delete', danger: true, run: () => updateArrangementRegion(track.id, id, null) }
+      ]
+    }
+    if (track.type === 'chord') return [{ label: 'Add chord…', run: () => setRegionEdit(edit) }]
+    return [
+      { label: 'Add note…', run: () => setRegionEdit(edit) },
+      { label: 'Add lyrics…', run: () => setRegionEdit({ ...edit, lyrics: true }) }
+    ]
+  }
+
   // ── one row: header on the left, lane on the right ──
   const renderRow = (row: Row, i: number): React.ReactElement => {
-    const h = rowHeight(row)
+    const h = rowHeight(row, trackZoom)
     const track = row.track
+    const addRegion = (): void => {
+      selectTrack(track.id); selectClip(null)
+      setRegionEdit({ trackId: track.id, beat: Math.max(0, snap(useAudioStore.getState().currentBeat, false)) })
+    }
     const isSel = selectedTrackId === track.id && row.kind === 'track'
     let header: React.ReactNode
     let lane: React.ReactNode
@@ -701,6 +777,37 @@ export function Timeline(): React.ReactElement {
           </div>
         )
       })
+    } else if (isArrangementTrack(track.type)) {
+      const folder = track.type === 'folder'
+      const label = track.type === 'chord' ? 'Add chord' : 'Add note or lyrics'
+      const kids = project.tracks.filter(t => t.folderId === track.id)
+      header = <>
+        <button className="track-symbol" style={{ color: track.color }}
+          draggable onDragStart={e => { e.dataTransfer.setData('text/ams-track', track.id); e.dataTransfer.effectAllowed = 'move' }}
+          title={tr('Drag to change the order of the tracks')}
+          aria-label={track.name}
+          onClick={e => {
+            if (folder) return
+            e.stopPropagation()
+            addRegion()
+          }}><Icon name={track.type} size={23} /></button>
+        <div className="arrangement-track-head">
+          {folder && <button className="btn btn-ghost" aria-expanded={!track.collapsed}
+            aria-label={tr(track.collapsed ? 'Expand folder' : 'Collapse folder')}
+            onClick={e => { e.stopPropagation(); updateTrack(track.id, { collapsed: !track.collapsed }) }}>{track.collapsed ? '▸' : '▾'}</button>}
+          {renaming === track.id ? <input autoFocus defaultValue={track.name}
+            onBlur={e => { updateTrack(track.id, { name: e.target.value.trim() || track.name }); setRenaming(null) }}
+            onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setRenaming(null) }} />
+            : <b onDoubleClick={() => setRenaming(track.id)} title={track.name}>{track.name}</b>}
+          {!folder && <button className="btn btn-ghost" aria-label={tr(label)} title={tr(label)}
+            onClick={e => {
+              e.stopPropagation()
+              addRegion()
+            }}><Icon name="plus" size={14} /></button>}
+        </div>
+        {folder && h >= 46 && <span className="folder-track-count">{folderSummary(kids.length)}</span>}
+      </>
+      lane = folder ? <div className="folder-lane" /> : <ArrangementLane track={track} beatWidth={beatWidth} edit={setRegionEdit} menu={(e, region) => arrangementMenu(e, track, region)} />
     } else {
       const isGroup = track.type === 'group'
       header = (
@@ -789,7 +896,7 @@ export function Timeline(): React.ReactElement {
             {barH >= 14 && <span style={{ position: 'relative', fontSize: 9, color: '#fff', padding: '0 4px', pointerEvents: 'none', whiteSpace: 'nowrap', textShadow: '0 0 3px #000' }}>{t.name}</span>}
           </div>
         )))
-        : <>{renderClips(track)}<LiveTake trackId={track.id} beatWidth={beatWidth} height={trackHeight(track)} /></>
+        : <>{renderClips(track)}<LiveTake trackId={track.id} beatWidth={beatWidth} height={h} /></>
     }
     return (
       <div key={`${row.kind}-${track.id}-${row.kind === 'take' ? row.lane.id : row.kind === 'auto' ? row.param : ''}`} style={{ display: 'flex', height: h, position: 'relative' }}>
@@ -800,13 +907,13 @@ export function Timeline(): React.ReactElement {
               if (e.button !== 0) return
               e.preventDefault(); e.stopPropagation()
               const y0 = e.clientY, h0 = h
-              trackPointer((ev) => updateTrack(track.id, { height: Math.round(Math.max(TRACK_MIN_HEIGHT, Math.min(track.type === 'group' ? GROUP_MAX_HEIGHT : TRACK_MAX_HEIGHT, h0 + ev.clientY - y0))) }))
+              trackPointer((ev) => updateTrack(track.id, { height: Math.round(Math.max(TRACK_MIN_HEIGHT, Math.min(track.type === 'group' ? GROUP_MAX_HEIGHT : TRACK_MAX_HEIGHT, (h0 + ev.clientY - y0) / trackZoom))) }))
             }}
             onDoubleClick={(e) => { e.stopPropagation(); updateTrack(track.id, { height: undefined }) }}
             style={{ position: 'absolute', left: 0, right: 0, bottom: -3, height: 7, cursor: 'ns-resize', zIndex: 6 }} />
         )}
         <div
-          className={row.kind === 'track' ? `track-header${isSel ? ' chosen' : ''}${h < 65 ? ' compact' : ''}${h < 46 ? ' miniature' : ''}` : undefined}
+          className={row.kind === 'track' ? `track-header${isArrangementTrack(track.type) ? ' arrangement-track-header' : ''}${isSel ? ' chosen' : ''}${h < 65 ? ' compact' : ''}${h < 46 ? ' miniature' : ''}` : undefined}
           onContextMenu={row.kind === 'track' ? (e) => { e.preventDefault(); selectTrack(track.id); if (!track.clips.some(c => selected.has(c.id))) selectClip(null); setMenu({ x: e.clientX, y: e.clientY, kind: 'track', trackId: track.id }) } : undefined}
           onClick={row.kind === 'track' ? () => { selectTrack(track.id); selectClip(null) } : undefined}
           onDragOver={(e) => { if (e.dataTransfer.types.includes('text/ams-track')) { e.preventDefault(); e.stopPropagation() } }}
@@ -814,20 +921,18 @@ export function Timeline(): React.ReactElement {
             const id = e.dataTransfer.getData('text/ams-track')
             if (!id || row.kind !== 'track') return
             e.preventDefault(); e.stopPropagation()
-            moveTrack(id, project.tracks.findIndex((t) => t.id === track.id))
-            // dropped onto a group (or a track inside one): it joins that group
-            const target = track.type === 'group' ? track.id : track.parentId
-            if (id !== track.id) updateTrack(id, { parentId: target })
+            dropTrack(id, track)
           }}
           style={{
             width: HEADER_WIDTH, flexShrink: 0, position: 'sticky', left: 0, zIndex: 4, boxSizing: 'border-box',
             borderBottom: '1px solid var(--border)', borderRight: '1px solid var(--border)', borderLeft: `5px solid ${track.color}`, boxShadow: row.kind === 'track' && track.armed ? `inset 0 0 0 1px ${isRecording ? '#ef4444' : '#ef444466'}` : undefined,
-            padding: row.kind === 'track' ? `5px 12px 3px ${8 + (row.depth ?? 0) * 12}px` : 0, cursor: row.kind === 'track' ? 'pointer' : 'default',
+            '--track-indent': row.kind === 'track' ? `${Math.min(5, row.depth) * 12}px` : '0px',
+            padding: row.kind === 'track' ? '5px 12px 3px 8px' : 0, cursor: row.kind === 'track' ? 'pointer' : 'default',
             // always opaque: the selected colour is see-through in some looks, and clips scrolled under the header showed
             // through it (owner: a clicked clip covered the track header)
             backgroundColor: row.kind === 'track' ? (track.type === 'group' ? 'var(--bg-panel)' : 'var(--bg-secondary)') : 'var(--bg-primary)',
             backgroundImage: isSel ? 'linear-gradient(var(--bg-hover), var(--bg-hover))' : undefined
-          }}>
+          } as React.CSSProperties}>
           {row.kind === 'track' && (
             <div title={tr('Track colour: click to change')} onClick={(e) => { e.stopPropagation(); setMenu({ x: e.clientX, y: e.clientY, kind: 'track', trackId: track.id }) }}
               style={{ position: 'absolute', left: -3, top: 0, bottom: 0, width: 7, cursor: 'pointer', zIndex: 2 }} />
@@ -837,7 +942,7 @@ export function Timeline(): React.ReactElement {
         <div
           data-lane={track.id}
           onContextMenu={row.kind === 'track' ? e => { e.preventDefault(); selectTrack(track.id); if (!track.clips.some(c => selected.has(c.id))) selectClip(null); setMenu({ kind: 'track', trackId: track.id, x: e.clientX, y: e.clientY }) } : undefined}
-          onDoubleClick={row.kind === 'track' ? (e) => { if (e.target !== e.currentTarget) return; if (track.type === 'group') openGroup(track); else void laneDoubleClick(e, track) } : undefined}
+          onDoubleClick={row.kind === 'track' ? (e) => { if (e.target !== e.currentTarget) return; if (track.type === 'group') openGroup(track); else if (track.type === 'folder') updateTrack(track.id, { collapsed: !track.collapsed }); else if (!isArrangementTrack(track.type)) void laneDoubleClick(e, track) } : undefined}
           onPointerDown={row.kind === 'track' ? (e) => { if (e.target === e.currentTarget) { selectTrack(track.id); if (useUIStore.getState().tool === 'scissors') startScissors(e); else startFrame(e) } } : undefined}
           style={{ flex: 1, position: 'relative', zIndex: 1, borderBottom: '1px solid var(--border)', background: isSel ? 'color-mix(in srgb, var(--accent) 5%, transparent)' : 'transparent' }}>
           {lane}
@@ -849,7 +954,7 @@ export function Timeline(): React.ReactElement {
 
   const renderClips = (track: Track): React.ReactNode => {
     const audio = track.clips.filter((c) => c.audioFile)
-    const th = trackHeight(track)
+    const th = trackHeight(track, trackZoom)
     return (
       <>
         {track.clips.map((clip) => {
@@ -936,10 +1041,12 @@ export function Timeline(): React.ReactElement {
         </ToolGroup>
         <ToolGroup>
           {toolbarBtn('+ Marker', 'Add a marker at the playhead (Cubase: Insert). Right-click the ruler for time signatures.', addMarkerAtPlayhead)}
-          {toolbarBtn('Tempo', 'Show / hide the tempo track (tempo changes during the song)', () => { setShowTempo(!showTempo); remember('ams-show-tempo', !showTempo) }, showTempo || hasTempoChanges(project))}
+          {toolbarBtn('Tempo', 'Show / hide the tempo track (tempo changes during the song)', () => updateProject({ showTempoTrack: !showTempo }), showTempo)}
+          {toolbarBtn('Time signature', 'Show / hide the time signature track', () => updateProject({ showSignatureTrack: !showSignature }), showSignature)}
         </ToolGroup>
         <span style={{ flex: 1 }} />
         <ToolGroup label={tr('Zoom')}>
+          <ZoomSlider axis="y" label="All track heights" value={trackZoom} min={0.5} max={3} set={value => zoomAt('y', value / trackZoom)} />
           <button className="btn btn-ghost" style={{ ...tb, padding: '2px 7px' }} title={tr('Zoom out (Ctrl + wheel)')} onClick={() => setZoom(Math.max(minZoom, +(zoom * 0.8).toFixed(4)))}>−</button>
           <button className="btn btn-ghost" style={{ ...tb, padding: '2px 7px' }} title={tr('Zoom in (Ctrl + wheel)')} onClick={() => setZoom(Math.min(MAX_ZOOM, +(zoom * 1.25).toFixed(4)))}>+</button>
           <button className="btn btn-ghost" style={{ ...tb, padding: '2px 7px' }} title={tr('Show the whole song (and a few bars after its end)')} onClick={() => { setZoom(fitZoom()); if (scrollRef.current) scrollRef.current.scrollLeft = 0 }}>⤢</button>
@@ -1006,7 +1113,7 @@ export function Timeline(): React.ReactElement {
           <strong>{tr('Drop audio or MIDI files here')}</strong>
           <button className="btn btn-ghost" onClick={() => newTracks()}><Icon name="plus"/>{tr('New Tracks')} <kbd>{/Mac/.test(navigator.platform) ? '⌥⌘N' : 'Ctrl Alt N'}</kbd></button>
         </div>}
-        <div className="tracks-scroll" ref={scrollRef} onWheel={onWheel} style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
+        <div className="tracks-scroll" ref={scrollRef} style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
           <div className="track-grid" style={{ '--beat': `${beatWidth}px`, '--header': `${HEADER_WIDTH}px`, width: HEADER_WIDTH + totalBeats * beatWidth, minHeight: '100%', position: 'relative' } as React.CSSProperties}>
             {meterGrid.map((m, i) => <div key={m.index} className="meter-grid" style={{
               left: HEADER_WIDTH + m.beat * beatWidth, width: ((meterGrid[i+1]?.beat ?? totalBeats) - m.beat) * beatWidth,
@@ -1030,6 +1137,11 @@ export function Timeline(): React.ReactElement {
                 <div style={{ flex: 1, position: 'relative' }}><TempoLane beatWidth={beatWidth} popover={setPopover} /></div>
               </div>
             )}
+
+            {showSignature && <div className="signature-row" style={{ height: SIGNATURE_HEIGHT, top: RULER_HEIGHT + (showTempo ? TEMPO_HEIGHT : 0) }}>
+              <div className="signature-head" style={{ width: HEADER_WIDTH }}><b>{tr('Time signature track')}</b></div>
+              <SignatureLane beatWidth={beatWidth} totalBeats={totalBeats} popover={setPopover} />
+            </div>}
 
             {empty && !returns.length && <div className="empty-tracks">
               <button onClick={() => newTracks()}><Icon name="midi" />{tr('Software Instrument')}</button>
@@ -1063,7 +1175,7 @@ export function Timeline(): React.ReactElement {
                 {newTrackHint ? `+ Release here: new ${newTrackHint === 'audio' ? 'audio' : 'MIDI'} track` : tr('+ Drag a clip or an audio file here for a new track')}
               </div>
             )}
-            <Playhead scrollRef={scrollRef} beatWidth={beatWidth} />
+            <Playhead scrollRef={scrollRef} beatWidth={beatWidth} annotationRows={annotationRows} />
           </div>
         </div>
         </ViewportCtx.Provider>
@@ -1095,13 +1207,18 @@ export function Timeline(): React.ReactElement {
               </div>
             </div>
           )}
-          {(menu.kind === 'track'
-            ? [
+          {(menu.kind === 'arrangement' && menuTrack ? arrangementOptions(menuTrack, menu) : menu.kind === 'track'
+            ? menuTrack && isArrangementTrack(menuTrack.type) ? [
+              { label: 'Rename track', run: () => setRenaming(menu.trackId) },
+              ...(menuTrack.folderId ? [{ label: 'Take out of folder', run: () => updateTrack(menu.trackId, { folderId: undefined }) }] : []),
+              { label: 'Delete track', run: () => removeTrack(menu.trackId), danger: true }
+            ] : [
               { label: 'Rename track', run: () => setRenaming(menu.trackId) },
               { label: 'Effects (FX)', run: () => { const t = project.tracks.find((x) => x.id === menu.trackId); updateTrack(menu.trackId, { showFx: !t?.showFx }) } },
               ...(project.tracks.find((t) => t.id === menu.trackId)?.type !== 'group' ? [{ label: 'Channel (instrument, effects, sends)', run: () => { showInspector(menu.trackId) } }] : []),
               { label: 'Show / hide the automation lane (volume, pan, sends)', run: () => { const t = project.tracks.find((x) => x.id === menu.trackId); if (t) updateTrack(t.id, toggleAutomationLanes(t)) } },
               ...((project.tracks.find((t) => t.id === menu.trackId)?.takes?.length ?? 0) > 0 ? [{ label: 'Show / hide the take lanes', run: () => { const t = project.tracks.find((x) => x.id === menu.trackId); updateTrack(menu.trackId, { showTakes: !t?.showTakes }) } }] : []),
+              ...(menuTrack?.folderId ? [{ label: 'Take out of folder', run: () => updateTrack(menu.trackId, { folderId: undefined }) }] : []),
               ...(menuTrack && menuTrack.type !== 'group' ? [{ label: 'New track with duplicate settings', run: () => duplicateTrack(menuTrack, `${menuTrack.name} ${tr('Copy')}`, true) }] : []),
               { label: 'Duplicate track', run: () => { selectTrack(menu.trackId); selectClip(null); runAction('edit.duplicate') } },
               ...(project.tracks.find((t) => t.id === menu.trackId)?.type === 'group'
@@ -1122,7 +1239,7 @@ export function Timeline(): React.ReactElement {
                 ...(region ? [{ label: 'Make this the MASTER tempo', run: () => { void makeMaster(menu.trackId, menu.clipId!).then((m) => useBeatMatch.getState().setNotice(m)) } }] : []),
                 { label: 'Split at the playhead', run: () => runAction('clip.split') },
                 { label: 'Duplicate clip', run: () => runAction('edit.duplicate') },
-                { label: 'Quantize', run: () => runAction('edit.quantize') },
+                { label: 'Quantize', run: () => { quantizeSelection() } },
                 { label: 'Consolidate selection (Ctrl+J)', run: () => void run('Consolidating', consolidate) },
                 ...(project.tracks.find((t) => t.id === menu.trackId)?.clips.find((c) => c.id === menu.clipId)?.notes
                   ? [{ label: 'Export as MIDI file (.mid)…', run: () => { void exportMidiClip(menu.trackId, menu.clipId!).then((m) => { if (m) setMessage(m) }) } }]
@@ -1136,17 +1253,15 @@ export function Timeline(): React.ReactElement {
                 { label: 'Delete clip', run: () => { const ids = selected.size > 1 && selected.has(menu.clipId!) ? [...selected] : [menu.clipId!]; useProjectStore.getState().removeClips(ids) }, danger: true }
               ]
           ).map((it) => (
-            <div key={it.label}
-              onClick={() => { it.run(); setMenu(null) }}
-              onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = 'var(--bg-elevated)' }}
-              onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = 'transparent' }}
-              style={{ padding: '6px 10px', borderRadius: 5, cursor: 'pointer', fontSize: 12, color: (it as { danger?: boolean }).danger ? 'var(--red)' : 'var(--text-primary)' }}>
+            <button type="button" key={it.label} className={`region-menu-action${(it as { danger?: boolean }).danger ? ' danger' : ''}`}
+              onClick={() => { it.run(); setMenu(null) }}>
               {tr(it.label)}
-            </div>
+            </button>
           ))}
         </div>
       )}
 
+      {regionEdit && <RegionEditor edit={regionEdit} close={() => setRegionEdit(null)} />}
       {popover && <Popover spec={popover} onClose={() => setPopover(null)} />}
 
       {dropping && (
@@ -1161,7 +1276,11 @@ export function Timeline(): React.ReactElement {
 // The playhead is its own component: it changes every frame while playing and must not redraw the clips.
 // It can be dragged anywhere (the line or the handle on top): snapped to the grid, Alt for free. While playing, a
 // ghost line follows the mouse and playback jumps there on release.
-function Playhead({ scrollRef, beatWidth }: { scrollRef: React.RefObject<HTMLDivElement>; beatWidth: number }): React.ReactElement {
+function Playhead({ scrollRef, beatWidth, annotationRows }: {
+  scrollRef: React.RefObject<HTMLDivElement>
+  beatWidth: number
+  annotationRows: Array<{ top: number; bottom: number }>
+}): React.ReactElement {
   const beat = useAudioStore((s) => s.currentBeat)
   const playing = useAudioStore((s) => s.isPlaying)
   const [drag, setDrag] = useState<number | null>(null)
@@ -1212,9 +1331,17 @@ function Playhead({ scrollRef, beatWidth }: { scrollRef: React.RefObject<HTMLDiv
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
   }
   const x = HEADER_WIDTH + (drag ?? beat) * beatWidth
+  const hitZones = [...annotationRows, { top: undefined }].map((row, i) => {
+    const top = annotationRows[i - 1]?.bottom ?? 0
+    return { top, height: row.top === undefined ? undefined : row.top - top }
+  })
   return (
     <div onPointerDown={down} title={tr('Drag to move the playhead (Alt: off the grid)')}
-      className="studio-playhead" style={{ position: 'absolute', left: x - 5, top: 0, width: 11, height: '100%', zIndex: 7, cursor: 'ew-resize', touchAction: 'none' }}>
+      className="studio-playhead" style={{ position: 'absolute', left: x - 5, top: 0, width: 11, height: '100%', zIndex: 7, pointerEvents: 'none' }}>
+      {hitZones.map(zone => <div key={zone.top} style={{
+        position: 'absolute', insetInline: 0, top: zone.top, height: zone.height,
+        bottom: zone.height === undefined ? 0 : undefined, pointerEvents: 'auto', cursor: 'ew-resize', touchAction: 'none'
+      }} />)}
       <div style={{ position: 'absolute', left: 5, top: 0, width: 2, height: '100%', background: 'var(--accent)', pointerEvents: 'none' }} />
       <div style={{ position: 'absolute', left: 0, top: 0, width: 0, height: 0, borderLeft: '6px solid transparent', borderRight: '6px solid transparent', borderTop: '9px solid var(--accent)', pointerEvents: 'none' }} />
       {drag !== null && <div style={{ position: 'absolute', left: 5, top: 0, width: 2, height: '100%', background: 'var(--accent-light)', opacity: 0.6, pointerEvents: 'none' }} />}

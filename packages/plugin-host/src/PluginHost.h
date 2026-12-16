@@ -5,7 +5,7 @@
 //   hello {token}                      must be the first command of every connection
 //   formats                            -> {formats: ["VST3", "VST"]}
 //   scan {paths: [..], known: [..]}    -> events {event: "scan", file, done, total}; reply {plugins: [..], failed: [..]}
-//   load {xml, sampleRate, blockSize}  -> {instance, name, latency, hasEditor, isInstrument, inputs, outputs}
+//   load {xml, sampleRate, blockSize}  -> {instance, name, latency, isInstrument, inputs, outputs}
 //   unload {instance}
 //   getState {instance} -> {state}     setState {instance, state}     (state: base64 of the plugin's own chunk)
 //   editor {instance, show, title, parent}   parent: native handle of the app window (Windows), keeps it above the app

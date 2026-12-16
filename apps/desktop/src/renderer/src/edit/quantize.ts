@@ -3,7 +3,7 @@
 import { useProjectStore } from '../stores/project.store'
 import { useUIStore } from '../stores/ui.store'
 import { GRID_OPTIONS, gridOf } from './grid'
-import type { Clip, Note } from '../types'
+import type { Note } from '../types'
 
 export interface QuantizeOptions {
   grid: string          // id of a GRID_OPTIONS entry (never 'off')
@@ -55,39 +55,56 @@ export function quantizeNotes(notes: Note[], o: QuantizeOptions, only?: Set<stri
 
 export interface QuantizeResult { done: boolean; what: string }
 
-/** Quantize the selected clip (or the selected notes of it). */
-export function quantizeSelection(o: QuantizeOptions = loadOptions()): QuantizeResult {
+/** Quantize the selected regions in a single undoable edit. In the Piano Roll, selected notes take priority. */
+export function quantizeSelection(o: QuantizeOptions = loadOptions(), useSelectedNotes = false): QuantizeResult {
   const st = useProjectStore.getState()
-  // the selected clip; else the clip of the selected notes (the Piano Roll in the Studio shows a clip without selecting it), else the first MIDI clip of the selected track
-  let owner = st.project.tracks.find((t) => t.clips.some((c) => c.id === st.selectedClipId))
-  let clip: Clip | undefined = owner?.clips.find((c) => c.id === st.selectedClipId)
-  if (!clip && st.selectedNoteIds.length) {
-    for (const t of st.project.tracks) {
-      const c = t.clips.find((x) => x.notes?.some((n) => st.selectedNoteIds.includes(n.id)))
-      if (c) { owner = t; clip = c; break }
-    }
+  const noteIds = new Set(useSelectedNotes ? st.selectedNoteIds : [])
+  const clipIds = new Set(st.selectedClipIds.length ? st.selectedClipIds : st.selectedClipId ? [st.selectedClipId] : [])
+  const owner = st.project.tracks.find((t) => t.id === st.selectedTrackId)
+  const pianoClip = owner?.clips.find((c) => !c.audioFile && c.id === st.selectedClipId)
+    ?? owner?.clips.find((c) => !c.audioFile)
+  if (pianoClip && (useSelectedNotes || !clipIds.size)) {
+    clipIds.clear()
+    clipIds.add(pianoClip.id)
   }
-  if (!clip) {
-    const t = st.project.tracks.find((x) => x.id === st.selectedTrackId)
-    const c = t?.clips.find((x) => !x.audioFile)
-    if (t && c) { owner = t; clip = c }
-  }
-  if (!owner || !clip) return { done: false, what: 'Select a clip first.' }
   const step = gridOf(o.grid).beats
-  if (clip.audioFile) {
-    const q = clip.startTime + (toGrid(clip.startTime, step, 0) - clip.startTime) * o.strength
-    st.updateClip(owner.id, clip.id, { startTime: Math.max(0, q) })
-    return { done: true, what: 'The audio clip start was snapped to the grid. (Audio has no notes: its inner rhythm is not changed.)' }
-  }
-  const only = st.selectedNoteIds.length ? new Set(st.selectedNoteIds) : undefined
-  const notes = quantizeNotes(clip.notes ?? [], o, only)
-  st.updateClip(owner.id, clip.id, { notes })
-  return { done: true, what: `${only ? only.size : notes.length} note(s) quantized to ${gridOf(o.grid).label}.` }
+  let regions = 0
+  let count = 0
+  let audio = 0
+  const tracks = st.project.tracks.map((t) => {
+    let changed = false
+    const clips = t.clips.map((clip) => {
+      if (!clipIds.has(clip.id)) return clip
+      regions++
+      if (clip.audioFile) {
+        audio++
+        const startTime = Math.max(0, clip.startTime + (toGrid(clip.startTime, step, 0) - clip.startTime) * o.strength)
+        if (startTime === clip.startTime) return clip
+        changed = true
+        return { ...clip, startTime }
+      }
+      const before = clip.notes ?? []
+      const only = noteIds.size && clip.id === pianoClip?.id ? new Set(before.filter(n => noteIds.has(n.id)).map(n => n.id)) : undefined
+      const notes = quantizeNotes(before, o, only?.size ? only : undefined)
+      count += only?.size || notes.length
+      if (!notes.some((n, i) => n.startTime !== before[i].startTime || n.duration !== before[i].duration)) return clip
+      changed = true
+      return { ...clip, notes }
+    })
+    return changed ? { ...t, clips } : t
+  })
+  if (!regions) return { done: false, what: 'Select a clip first.' }
+  if (tracks.some((t, i) => t !== st.project.tracks[i])) st.updateProject({ tracks })
+  if (audio && count) return { done: true, what: `${count} note(s) and ${audio} audio clip start(s) quantized.` }
+  if (audio) return { done: true, what: 'Selected audio clip starts were snapped to the grid.' }
+  return { done: !!count, what: count ? `${count} note(s) quantized to ${gridOf(o.grid).label}.` : 'The selected clips contain no notes.' }
 }
 
 // the dialog is opened from shortcuts too
 export const QUANTIZE_DIALOG_EVENT = 'ams:quantize-dialog'
-export const openQuantizeDialog = (): void => { window.dispatchEvent(new CustomEvent(QUANTIZE_DIALOG_EVENT)) }
+export const openQuantizeDialog = (useSelectedNotes: boolean): void => {
+  window.dispatchEvent(new CustomEvent(QUANTIZE_DIALOG_EVENT, { detail: useSelectedNotes }))
+}
 
 // handy default: start from the grid currently shown, if it is a real one
 export function defaultGridId(): string {

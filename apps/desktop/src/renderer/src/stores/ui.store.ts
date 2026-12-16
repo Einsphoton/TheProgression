@@ -5,10 +5,12 @@ import { persist } from 'zustand/middleware'
 export type Theme = 'dark' | 'light' | 'rack'
 import type { View } from '../types'
 
+export type NewTrackKind = 'midi' | 'audio' | 'ai' | 'aux' | 'folder' | 'chord' | 'notepad' | 'tempo' | 'signature'
+
 interface UIState {
   activeView: View
   editor: 'timeline' | 'piano-roll'
-  newTrackOpen: false | 'midi' | 'audio' | 'ai' | 'aux'
+  newTrackOpen: false | NewTrackKind
   mixerHeight: number
   pianoExpanded: boolean
   transcriptionOpen: boolean
@@ -25,6 +27,8 @@ interface UIState {
   customKeys: Record<string, string[]>     // the user's own extra keys per action (Settings → Shortcuts)
   pianoTool: 'draw' | 'select' | 'erase'
   pianoZoom: number
+  pianoPitchZoom: number
+  trackZoom: number
   grid: string          // id of a grid size (see edit/grid.ts)
   snap: boolean         // snap to the grid while moving, trimming and drawing
   tool: 'pointer' | 'scissors'   // the Studio's tool: select and move, or cut clips with a click
@@ -84,6 +88,8 @@ export const useUIStore = create<UIState>()(
       customKeys: {},
       pianoTool: 'draw',
       pianoZoom: 1,
+      pianoPitchZoom: 1,
+      trackZoom: 1,
       grid: '1/16',
       snap: true,
       tool: 'pointer',

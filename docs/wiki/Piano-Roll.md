@@ -6,6 +6,8 @@
 
 Edit the notes of a MIDI clip. Open it with a double-click on a MIDI clip in the [[Studio]] (or **Shift+Tab** / **F12** in the Ableton layout, **Ctrl+E** in the Cubase layout). Double-click an empty MIDI track to make a clip first, or click into the empty grid of an empty track. In the Studio the same piano roll sits under the tracks (a bit smaller toolbar, no MIDI file buttons); everything else works the same.
 
+Use the **↔** and **↕** sliders to zoom on either axis. Pinch over the grid for horizontal zoom or over the keys on the left for vertical zoom. Option (Alt) + two-finger scroll zooms vertically in both keyboard layouts.
+
 ### Options
 
 <sub>Click a line to open the full description.</sub>
@@ -72,7 +74,7 @@ Select the notes and press **Del** (or **Backspace**), or choose the **Erase** t
 </details>
 
 <details>
-<summary><b>Quantize</b> &nbsp;<sub>Ctrl+U, settings with the ⚙</sub></summary>
+<summary><b>Quantize</b> &nbsp;<sub>Q, settings with the ⚙</sub></summary>
 
 **Quantize** moves the starts of notes toward the grid. It works on the selected notes; with nothing selected it works on the whole clip of the selected track. The result is announced in green next to the button; **Ctrl+Z** undoes it.
 

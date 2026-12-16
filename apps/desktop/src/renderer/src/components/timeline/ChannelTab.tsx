@@ -1,10 +1,11 @@
+import { isArrangementTrack } from '../../types'
 import { ClipPicture } from './ClipPicture'
 import React from 'react'
 import { useProjectStore } from '../../stores/project.store'
 import { AUTO_LABEL, hasAutomation } from '../../audio/automation'
 import type { AutoParam, InsertFx } from '../../types'
 import { AutomateButton, InstrumentSelect, MiniMeter, openPlugin, PresetSelect } from './StudioLanes'
-import { InsertSlots, SendSlots } from './ChannelSlots'
+import { InsertSlots, OutputSlot, SendSlots } from './ChannelSlots'
 import { Audition, editPlayer, players } from './NewTracks'
 import { TrackInput } from './TrackInput'
 import { Icon } from '../layout/StudioIcon'
@@ -101,9 +102,8 @@ export function ChannelTab({ onClose }: { onClose: () => void }): React.ReactEle
   const project = useProjectStore((s) => s.project)
   const selectedTrackId = useProjectStore((s) => s.selectedTrackId)
   const { updateTrack, ungroup } = useProjectStore.getState()
-  const t = project.tracks.find((x) => x.id === selectedTrackId)
+  const t = project.tracks.find((x) => x.id === selectedTrackId && !isArrangementTrack(x.type))
   const returns = project.returns ?? []
-  const groups = project.tracks.filter((x) => x.type === 'group' && x.id !== t?.id)
   const nameOf = (id: string): string => returns.find((r) => r.id === id)?.name ?? ''
 
   const master = useAudioStore(s => s.masterVolume)
@@ -182,14 +182,7 @@ export function ChannelTab({ onClose }: { onClose: () => void }): React.ReactEle
           <b>{tr('Sends')}</b>
           <SendSlots track={t} />
           <b>{tr('Output')}</b>
-          {t.type !== 'group' && (
-            <label style={row}>{tr('Group')}
-              <select value={t.parentId ?? ''} style={{ flex: 1, fontSize: 11 }} onChange={(e) => { updateTrack(t.id, { parentId: e.target.value || undefined }); e.target.blur() }}>
-                <option value="">Stereo Out</option>
-                {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-              </select>
-            </label>
-          )}
+          <OutputSlot track={t} />
           {t.type === 'group' && <button className="btn btn-ghost" style={{ fontSize: 11 }} onClick={() => ungroup(t.id)}>{tr('Ungroup (keep the tracks)')}</button>}
 
           <details><summary>{tr('Automation')}</summary>

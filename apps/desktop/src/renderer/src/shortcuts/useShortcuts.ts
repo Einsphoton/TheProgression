@@ -33,6 +33,7 @@ function isEditable(target: EventTarget | null, combo: string): boolean {
   if (tag === 'SELECT') return /^(ArrowUp|ArrowDown|Enter)$/.test(combo)
   if (tag !== 'INPUT') return false
   const type = (el as HTMLInputElement).type
+  if (type === 'range') return /^(Arrow(?:Left|Right|Up|Down)|Home|End|Page(?:Up|Down))$/.test(combo)
   // a number field (BPM, length) has no use for Space: play / pause still works while it has the focus
   if (type === 'number' && combo === 'Space') return false
   return TEXT_INPUT_TYPES.has(type)
@@ -66,7 +67,7 @@ export function useShortcuts(): void {
       // list, and Delete must not silently do nothing.
       if (isEditable(e.target, combo) && !/^(F\d+|Escape)$/.test(combo)) return
       if (wantsTextCommand(id)) return                     // the browser copies / pastes the text itself
-      if (!CLIP_VIEWS.has(useUIStore.getState().activeView) && /^(clip\.|track\.|note\.|edit\.duplicate|tool\.)/.test(id)) return
+      if (!CLIP_VIEWS.has(useUIStore.getState().activeView) && /^(clip\.|track\.|note\.|edit\.(duplicate|quantize)|tool\.)/.test(id)) return
       // the Mastering page edits its own song with these keys (cut, copy, paste, delete, undo, redo)
       if (useUIStore.getState().activeView === 'mastering' && /^(edit\.|clip\.delete)/.test(id)) return
       const el = e.target as HTMLElement | null

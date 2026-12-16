@@ -1,11 +1,13 @@
 // The VST plugins found on this PC (Settings → Plugins): the result of the last search, which ones are ticked
 // (shown in the app), the extra folders, and the search itself. Kept in plugins.json in the app's data folder.
-// The search runs on the first start of a version with plugin support, then only when the user presses the button.
+// The search runs on first use and when a saved list predates the macOS scanner update.
 import { create } from 'zustand'
 import { host, vstInUse, type FailedPlugin, type PluginInfo } from '../audio/vst/host'
 import { cleanFailed, cleanPlugins } from '../lib/pluginList'
 
-interface Saved { plugins: PluginInfo[]; failed: FailedPlugin[]; off: string[]; folders: string[]; scannedAt: number }
+const SCAN_VERSION = 1 // WaveShell results are read from a file and macOS Audio Units are included.
+
+interface Saved { plugins: PluginInfo[]; failed: FailedPlugin[]; off: string[]; folders: string[]; scannedAt: number; scanVersion: number }
 
 interface PluginsState extends Saved {
   defaultFolders: string[]            // the usual places of THIS system (see plugin-folders.ts)
@@ -38,27 +40,30 @@ export const DEFAULT_FOLDERS = [
 ]
 
 const persist = (s: Saved): void => {
-  void window.api?.plugins?.listWrite?.({ plugins: s.plugins, failed: s.failed, off: s.off, folders: s.folders, scannedAt: s.scannedAt })
+  void window.api?.plugins?.listWrite?.({ plugins: s.plugins, failed: s.failed, off: s.off, folders: s.folders, scannedAt: s.scannedAt, scanVersion: s.scanVersion })
 }
 
 export const usePluginsStore = create<PluginsState>()((set, get) => ({
-  plugins: [], failed: [], off: [], folders: [], scannedAt: 0, defaultFolders: [],
+  plugins: [], failed: [], off: [], folders: [], scannedAt: 0, scanVersion: 0, defaultFolders: [],
   available: null, loaded: false, scanning: null, error: null,
 
   load: async () => {
+    if (get().loaded) return
     const available = await host.available()
     // the folder list of the system the app runs on: Windows Program Files, or ~/.vst3, /usr/lib/vst3 …
     let defaultFolders: string[] = DEFAULT_FOLDERS
     try { defaultFolders = (await window.api?.plugins?.folders?.()) ?? DEFAULT_FOLDERS } catch { /* older preload */ }
     let saved: Partial<Saved> | null = null
     try { saved = (await window.api?.plugins?.listRead?.()) as Partial<Saved> | null } catch { saved = null }
+    if (get().loaded) return
+    const scanVersion = saved?.scanVersion ?? 0
     set({
       available, loaded: true, defaultFolders,
       plugins: cleanPlugins(saved?.plugins), failed: cleanFailed(saved?.failed), off: saved?.off ?? [],
-      folders: saved?.folders ?? [], scannedAt: saved?.scannedAt ?? 0,
+      folders: saved?.folders ?? [], scannedAt: saved?.scannedAt ?? 0, scanVersion,
     })
-    // first start with plugin support: search once by itself
-    if (available && !saved) void get().scan()
+    const outdatedMacScan = scanVersion < SCAN_VERSION && defaultFolders.some((path) => path.endsWith('/Components'))
+    if (available && (!saved || outdatedMacScan)) void get().scan()
   },
 
   scan: async () => {
@@ -81,7 +86,7 @@ export const usePluginsStore = create<PluginsState>()((set, get) => ({
       const foundIds = new Set(r.plugins.map((p) => p.id))
       const kept = before.filter((p) => !foundIds.has(p.id) && (failedFiles.has(p.file) || (audioUnitsFailed && p.format === 'AU')))
       const plugins = [...r.plugins, ...kept].sort((a, b) => a.name.localeCompare(b.name))
-      set({ plugins, failed: r.failed.filter((f) => !kept.some((p) => p.file === f.file)), scannedAt: Date.now() })
+      set({ plugins, failed: r.failed, scannedAt: Date.now(), scanVersion: SCAN_VERSION })
       persist(get())
     } catch (e) {
       set({ error: (e as Error).message })

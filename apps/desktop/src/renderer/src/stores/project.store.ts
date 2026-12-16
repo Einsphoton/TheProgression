@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { subscribeWithSelector } from 'zustand/middleware'
+import { isArrangementTrack } from '../types'
 import type { Project, Track, Clip, Note, AutoParam, AutoPoint, LoopRange, Marker, ReturnTrack } from '../types'
 import { RETURN_DEFAULTS } from '../audio/fx'
 import { beatOfSrc, srcOfBeat } from '../audio/warp'
@@ -30,7 +31,7 @@ interface ProjectState {
   addMarker: (beat: number, end?: number) => string
   updateMarker: (id: string, patch: Partial<Marker>) => void
   removeMarker: (id: string) => void
-  addReturn: (effect: ReturnTrack['effect'], sourceId?: string, name?: string) => void
+  addReturn: (effect?: ReturnTrack['effect'], sourceId?: string, name?: string, output?: boolean) => void
   updateReturn: (id: string, patch: Partial<ReturnTrack>) => void
   removeReturn: (id: string) => void
   setSend: (trackId: string, returnId: string, level: number) => void
@@ -82,7 +83,10 @@ const TRACK_COLORS: Record<Track['type'], string> = {
   instrument: '#2563eb',
   audio: '#4299ed',
   midi: '#50bf86',
-  group: '#64748b'
+  group: '#64748b',
+  folder: '#91a8c4',
+  chord: '#54c7b4',
+  notepad: '#eab87b'
 }
 
 export const useProjectStore = create<ProjectState>()(
@@ -145,14 +149,16 @@ export const useProjectStore = create<ProjectState>()(
     updateMarker: (id, patch) =>
       set((s) => ({ project: { ...s.project, markers: (s.project.markers ?? []).map((m) => (m.id === id ? { ...m, ...patch } : m)).sort((a, b) => a.beat - b.beat) } })),
     removeMarker: (id) => set((s) => ({ project: { ...s.project, markers: (s.project.markers ?? []).filter((m) => m.id !== id) } })),
-    addReturn: (effect, sourceId, name) =>
+    addReturn: (effect, sourceId, name, output = false) =>
       set((s) => {
         const returns = s.project.returns ?? []
         let bus = 1
-        while (returns.some(r => r.name.startsWith(`Bus ${bus} ·`))) bus++
-        const r: ReturnTrack = { id: nanoid(), name: name || `Bus ${bus} · ${effect === 'reverb' ? 'Reverb' : 'Delay'}`, effect, volume: 0.8, muted: false, pan: 0, ...RETURN_DEFAULTS[effect] }
+        while (returns.some(r => r.name === `Bus ${bus}` || r.name.startsWith(`Bus ${bus} ·`))) bus++
+        const suffix = effect ? ` · ${effect === 'reverb' ? 'Reverb' : 'Delay'}` : ''
+        const r: ReturnTrack = { id: nanoid(), name: name || `Bus ${bus}${suffix}`, effect, volume: effect ? 0.8 : 1,
+          muted: false, pan: 0, ...(effect ? RETURN_DEFAULTS[effect] : {}) }
         const tracks = sourceId ? s.project.tracks.map(t => t.id === sourceId
-          ? { ...t, sends: { ...t.sends, [r.id]: 0.25 } } : t) : s.project.tracks
+          ? output ? { ...t, outputBusId: r.id } : { ...t, sends: { ...t.sends, [r.id]: 0.25 } } : t) : s.project.tracks
         return { project: { ...s.project, tracks, returns: [...returns, r] } }
       }),
     updateReturn: (id, patch) =>
@@ -167,8 +173,9 @@ export const useProjectStore = create<ProjectState>()(
             delete sends[id]
             const automation = { ...(t.automation ?? {}) }
             delete automation[`send:${id}`]
-            return { ...t, sends, automation, showAutomation: t.showAutomation === `send:${id}` ? null : t.showAutomation,
-              autoLanes: t.autoLanes?.filter((x) => x !== `send:${id}`) }
+            return { ...t, outputBusId: t.outputBusId === id ? undefined : t.outputBusId,
+              sends, automation, showAutomation: t.showAutomation === `send:${id}` ? null : t.showAutomation,
+              autoLanes: t.autoLanes?.filter((x) => x !== `send:${id}`), autoMin: t.autoMin?.filter((x) => x !== `send:${id}`) }
           })
         }
       })),
@@ -186,24 +193,20 @@ export const useProjectStore = create<ProjectState>()(
     // put tracks into a new group track (Ableton: Ctrl+G); the group sits where the first of them was
     groupTracks: (ids) =>
       set((s) => {
-        const chosen = s.project.tracks.filter((t) => ids.includes(t.id) && t.type !== 'group')
+        const chosen = s.project.tracks.filter((t) => ids.includes(t.id) && t.type !== 'group' && !isArrangementTrack(t.type))
         if (!chosen.length) return s
         const groups = s.project.tracks.filter((t) => t.type === 'group').length
-        const group: Track = { id: nanoid(), name: `Group ${groups + 1}`, type: 'group', color: '#64748b', volume: 0.8, pan: 0, muted: false, soloed: false, clips: [] }
+        const folderId = chosen.every(t => t.folderId === chosen[0].folderId) ? chosen[0].folderId : undefined
+        const group: Track = { id: nanoid(), name: `Group ${groups + 1}`, type: 'group', color: '#64748b', volume: 0.8, pan: 0, muted: false, soloed: false, clips: [], folderId }
         const firstIndex = s.project.tracks.indexOf(chosen[0])
         const rest = s.project.tracks.filter((t) => !chosen.includes(t))
         const at = rest.indexOf(s.project.tracks.slice(firstIndex).find((t) => !chosen.includes(t)) as Track)
-        rest.splice(at < 0 ? rest.length : at, 0, group, ...chosen.map((t) => ({ ...t, parentId: group.id })))
+        rest.splice(at < 0 ? rest.length : at, 0, group, ...chosen.map(t => ({ ...t, parentId: group.id, folderId: undefined })))
         return { project: { ...s.project, tracks: rest }, selectedTrackId: group.id }
       }),
-    ungroup: (groupId) =>
-      set((s) => ({
-        project: {
-          ...s.project,
-          tracks: s.project.tracks.filter((t) => t.id !== groupId).map((t) => (t.parentId === groupId ? { ...t, parentId: undefined } : t))
-        },
-        selectedTrackId: s.selectedTrackId === groupId ? null : s.selectedTrackId
-      })),
+    ungroup: (groupId) => {
+      if (get().project.tracks.some(t => t.id === groupId && t.type === 'group')) get().removeTrack(groupId)
+    },
     // comping: a take replaces what the track plays in its range
     promoteTake: (trackId, laneId, clipId) =>
       set((s) => {
@@ -333,11 +336,22 @@ export const useProjectStore = create<ProjectState>()(
       })),
 
     removeTrack: (id) =>
-      set((s) => ({
-        project: { ...s.project, tracks: s.project.tracks.filter((t) => t.id !== id).map((t) => (t.parentId === id ? { ...t, parentId: undefined } : t)) },
-        selectedTrackId: s.selectedTrackId === id ? null : s.selectedTrackId,
-        selectedClipId: s.project.tracks.find((t) => t.id === id)?.clips.some((c) => c.id === s.selectedClipId) ? null : s.selectedClipId
-      })),
+      set((s) => {
+        const removed = s.project.tracks.find(t => t.id === id)
+        if (!removed) return s
+        const removedClips = new Set(removed.clips.map(c => c.id))
+        const selectedClipIds = s.selectedClipIds.filter(clipId => !removedClips.has(clipId))
+        const lostPrimary = s.selectedClipId !== null && removedClips.has(s.selectedClipId)
+        const tracks = s.project.tracks.filter(t => t.id !== id).map(t => {
+          if (t.parentId === id) return { ...t, parentId: undefined, folderId: t.folderId ?? removed.folderId }
+          if (t.folderId === id) return { ...t, folderId: removed.folderId }
+          return t
+        })
+        return { project: { ...s.project, tracks }, selectedClipIds,
+          selectedTrackId: s.selectedTrackId === id ? null : s.selectedTrackId,
+          selectedClipId: lostPrimary ? selectedClipIds.at(-1) ?? null : s.selectedClipId,
+          selectedNoteIds: lostPrimary ? [] : s.selectedNoteIds }
+      }),
 
     // choosing a track must not leave a clip of ANOTHER track selected: Delete would remove that clip
     selectTrack: (id) =>

@@ -538,7 +538,7 @@ const HANDLERS: Record<string, (a: Args) => unknown | Promise<unknown>> = {
     if (num(a.feedback) !== undefined) patch.feedback = clamp(Number(a.feedback), 0, 0.9)
     useProjectStore.getState().updateReturn(r.id, patch)
     const out = (proj().returns ?? []).find((x) => x.id === r.id)!
-    return { ...out, defaults: RETURN_DEFAULTS[out.effect] }
+    return { ...out, defaults: out.effect ? RETURN_DEFAULTS[out.effect] : {} }
   },
   remove_return: (a) => { const r = returnOf(a.return); useProjectStore.getState().removeReturn(r.id); return { removed: r.name } },
   set_send: (a) => {

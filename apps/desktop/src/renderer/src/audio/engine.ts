@@ -8,7 +8,7 @@ import { nanoid } from 'nanoid'
 import { api } from '../lib/api'
 import { useAudioStore } from '../stores/audio.store'
 import { useProjectStore } from '../stores/project.store'
-import type { AutoParam, Clip, InsertFx, Project, Track } from '../types'
+import type { AutoParam, Clip, InsertFx, Project, ReturnTrack, Track } from '../types'
 import { playClick, playSynthNote, type Timbre } from './synth'
 import { glideSources } from './glide'
 import { playSampleNote, preparePreset, prepareSounds, presetFor, programOf, roomReverb, reverbOf, type Choke, type Sf2Preset } from './soundbank'
@@ -236,6 +236,8 @@ export function audibleGain(t: Track, anySolo: boolean): number {
   return t.volume
 }
 
+type VstInstrumentNode = NonNullable<ReturnType<typeof makeVstInstrument>>
+
 interface Strip {
   bus: GainNode            // everything of the track goes in here (stopped by ramping this to 0)
   mute: GainNode           // 0 or 1 (mute, solo)
@@ -245,9 +247,10 @@ interface Strip {
   sends: Map<string, GainNode>
   dispose: Array<() => void>  // plugin inserts: tell them to stop when the track is freed
   automate: Map<string, { send: (events: Array<[number, number, number | string, number]>) => void; before: number }>   // VST inserts: automation in, and the plugin delay before them
+  instrument?: VstInstrumentNode
 }
 
-function makeStrip(ctx: BaseAudioContext, dest: AudioNode, inserts: InsertFx[] = [], secPerBeat = 0.5): Strip {
+function makeStrip(ctx: BaseAudioContext, dest: AudioNode | null, inserts: InsertFx[] = [], secPerBeat = 0.5): Strip {
   const bus = ctx.createGain()
   const mute = ctx.createGain()
   const gain = ctx.createGain()
@@ -267,8 +270,105 @@ function makeStrip(ctx: BaseAudioContext, dest: AudioNode, inserts: InsertFx[] =
     if (ins.automate) automate.set(fx.id, { send: ins.automate, before })
     if (fx.type === 'vst') before += vstDelaySeconds(ctx, fx)
   }
-  head.connect(mute).connect(gain).connect(pan).connect(analyser).connect(dest)
+  head.connect(mute).connect(gain).connect(pan).connect(analyser)
+  if (dest) analyser.connect(dest)
   return { bus, mute, gain, pan, analyser, sends: new Map(), dispose, automate }
+}
+
+function disposeStrip(strip: Strip): void {
+  strip.bus.disconnect()
+  strip.analyser.disconnect()
+  for (const dispose of strip.dispose.splice(0)) dispose()
+}
+
+interface MixBuses {
+  input: AudioNode
+  returns: Map<string, Strip>
+  returnInputs: Map<string, AudioNode>
+  dispose: () => void
+}
+
+function makeMixBuses(ctx: BaseAudioContext, dest: AudioNode, project: Project, beat: number): MixBuses {
+  const spb = 60 / bpmAt(project, beat)
+  const master = makeStrip(ctx, dest, project.masterFx, spb)
+  const returns = new Map<string, Strip>()
+  const returnInputs = new Map<string, AudioNode>()
+  for (const r of project.returns ?? []) {
+    const strip = makeStrip(ctx, master.bus, r.fx, spb)
+    returns.set(r.id, strip)
+    if (r.effect) {
+      const fx = makeEffect(ctx, r, spb)
+      fx.output.connect(strip.bus)
+      returnInputs.set(r.id, fx.input)
+    } else {
+      returnInputs.set(r.id, strip.bus)
+    }
+    applyReturnMix(r, strip)
+  }
+  return {
+    input: master.bus, returns, returnInputs,
+    dispose: () => {
+      for (const strip of returns.values()) disposeStrip(strip)
+      disposeStrip(master)
+    }
+  }
+}
+
+function applyReturnMix(r: ReturnTrack, strip: Strip, now?: number): void {
+  const set = (param: AudioParam, value: number): void => {
+    if (now === undefined) param.value = value
+    else param.setTargetAtTime(value, now, 0.012)
+  }
+  set(strip.mute.gain, r.muted ? 0 : 1)
+  set(strip.gain.gain, r.volume)
+  set(strip.pan.pan, Math.max(-1, Math.min(1, r.pan ?? 0)))
+}
+
+// VST bypass preserves the bridge latency. Align a channel's direct output and any parallel sends.
+function insertDelay(ctx: BaseAudioContext, fx?: InsertFx[]): number {
+  return (fx ?? []).reduce((delay, f) => delay + (f.type === 'vst' ? vstDelaySeconds(ctx, f) : 0), 0)
+}
+
+function channelRouting(ctx: BaseAudioContext, project: Project) {
+  const groups = new Map(project.tracks.filter(t => t.type === 'group').map(t => [t.id, t]))
+  const returns = new Map((project.returns ?? []).map(r => [r.id, insertDelay(ctx, r.fx)]))
+  const route = (t: Track): { group?: Track; output?: string; main: number; delay: number; sends: string[] } => {
+    const output = t.outputBusId && returns.has(t.outputBusId) ? t.outputBusId : undefined
+    const group = !output && t.type !== 'group' && t.parentId ? groups.get(t.parentId) : undefined
+    const main = output ? returns.get(output)! : group ? latency(group) : 0
+    const sends = [...returns.keys()].filter(id => (t.sends?.[id] ?? 0) > 0 || hasAutomation(t, `send:${id}`))
+    return { group, output, main, delay: sends.reduce((d, id) => Math.max(d, returns.get(id)!), main), sends }
+  }
+  const latency = (t: Track): number => insertDelay(ctx, t.fx) + route(t).delay
+    + (t.instrument?.vst && t.instrument.on ? vstDelaySeconds(ctx, t.instrument) : 0)
+  return {
+    latency,
+    group: (t: Track) => route(t).group,
+    wire(t: Track, strip: Strip, buses: MixBuses, group?: Strip, timing?: { fromBeat: number; timeAt: (beat: number) => number }): void {
+      const { output, main, delay, sends } = route(t)
+      const connect = (source: AudioNode, dest: AudioNode, seconds: number): void => {
+        if (seconds <= 0) source.connect(dest)
+        else {
+          const compensation = ctx.createDelay(seconds + 0.01)
+          compensation.delayTime.value = seconds
+          source.connect(compensation).connect(dest)
+        }
+      }
+      connect(strip.analyser, group?.bus ?? (output ? buses.returnInputs.get(output) : undefined) ?? buses.input, delay - main)
+      for (const id of sends) {
+        const input = buses.returnInputs.get(id)
+        if (!input) continue
+        const send = ctx.createGain()
+        const lane = t.automation?.[`send:${id}`]
+        const level = t.sends?.[id] ?? 0
+        if (lane?.length && timing) scheduleLane(send.gain, lane, timing.fromBeat, timing.timeAt, 1, level)
+        else send.gain.value = level
+        strip.analyser.connect(send)
+        connect(send, input, delay - returns.get(id)!)
+        strip.sends.set(id, send)
+      }
+    },
+  }
 }
 
 // the envelope of one audio clip: fade in, fade out (linear, or equal power for crossfades), starting
@@ -300,24 +400,14 @@ export interface Scheduled {
   stopAt: (time: number) => void           // end the sound at a context time (loop jump)
 }
 
-export interface ScheduleOptions { untilBeat?: number }
+export interface ScheduleOptions { untilBeat?: number; buses?: MixBuses }
 
 // Schedules everything from `fromBeat` on. `when` is the context time that corresponds to `fromBeat`.
 /** how much earlier than its place the sound of the project has to start (plugins on tracks, groups, instruments):
  *  an export starts the song this much later and cuts the time off again, so nothing at bar 1 comes late */
 export function pluginLead(ctx: BaseAudioContext, project: Project): number {
-  const own = (t: Track): number => (t.fx ?? []).filter((f) => f.type === 'vst' && f.on).reduce((a, f) => a + vstDelaySeconds(ctx, f), 0)
-    + (t.instrument?.vst && t.instrument.on ? vstDelaySeconds(ctx, t.instrument) : 0)
-  const total = (t: Track, depth = 0): number => {
-    const parent = t.parentId && depth < 8 ? project.tracks.find((x) => x.id === t.parentId) : undefined
-    return own(t) + (parent ? total(parent, depth + 1) : 0)
-  }
-  return project.tracks.reduce((m, t) => Math.max(m, total(t)), 0) + masterDelay(ctx, project)
-}
-
-/** the delay of the VST plugins on the master: every track starts that much earlier */
-function masterDelay(ctx: BaseAudioContext, project: Project): number {
-  return (project.masterFx ?? []).filter((f) => f.type === 'vst' && f.on).reduce((a, f) => a + vstDelaySeconds(ctx, f), 0)
+  const { latency } = channelRouting(ctx, project)
+  return project.tracks.reduce((m, t) => Math.max(m, latency(t)), 0) + insertDelay(ctx, project.masterFx)
 }
 
 export function scheduleProject(
@@ -331,8 +421,7 @@ export function scheduleProject(
   const base = beatToSec(project, fromBeat)
   const T = (beat: number): number => when + beatToSec(project, beat) - base
   const strips = new Map<string, Strip>()
-  const returns = new Map<string, Strip>()
-  const returnInputs = new Map<string, AudioNode>()
+  const buses = opts.buses ?? makeMixBuses(ctx, dest, project, fromBeat)
   const nodes: Array<AudioScheduledSourceNode> = []
   const until = opts.untilBeat ?? Infinity
   // Built-in sounds while playing live: the notes are made a few seconds ahead, not all at the start. A generated
@@ -365,38 +454,14 @@ export function scheduleProject(
     }
     if (pendingIx >= pending.length) { window.clearInterval(pumpTimer); pumpTimer = 0 }
   }
-  // the master effects: every track and return goes through them before the master fader
-  const masterChain = (project.masterFx ?? []).length ? makeStrip(ctx, dest, project.masterFx, 60 / bpmAt(project, fromBeat)) : null
-  if (masterChain) dest = masterChain.bus
-  const mDelay = masterDelay(ctx, project)
-
-  // return tracks (effects), then group tracks, then the tracks themselves
-  for (const r of project.returns ?? []) {
-    const strip = makeStrip(ctx, dest)
-    const fx = makeEffect(ctx, r, 60 / bpmAt(project, fromBeat))
-    fx.output.connect(strip.bus)
-    strip.mute.gain.value = r.muted ? 0 : 1
-    strip.gain.gain.value = r.volume
-    strip.pan.pan.value = Math.max(-1, Math.min(1, r.pan ?? 0))
-    returns.set(r.id, strip)
-    returnInputs.set(r.id, fx.input)
-  }
-
-  // a track with VST plugins is delayed by them (the round trip to the plugin host and the plugins' own latency):
-  // its sound is started that much earlier, so it stays in time with the others. Tracks in a group add the
-  // group's delay.
-  const ownDelay = (t: Track): number => (t.fx ?? []).filter((f) => f.type === 'vst').reduce((a, f) => a + vstDelaySeconds(ctx, f), 0)
-    + (t.instrument?.vst && t.instrument.on ? vstDelaySeconds(ctx, t.instrument) : 0)
-  const lookahead = (t: Track, depth = 0): number => {
-    const parent = t.parentId && depth < 8 ? project.tracks.find((x) => x.id === t.parentId) : undefined
-    return ownDelay(t) + (parent ? lookahead(parent, depth + 1) : 0) + (depth === 0 ? mDelay : 0)
-  }
+  const routing = channelRouting(ctx, project)
+  const mDelay = insertDelay(ctx, project.masterFx)
 
   const ordered = [...project.tracks].sort((a, b) => (a.type === 'group' ? 0 : 1) - (b.type === 'group' ? 0 : 1))
   for (const track of ordered) {
     if (track.type !== 'group' && track.clips.length === 0) continue
-    const parent = track.parentId ? strips.get(track.parentId) : undefined
-    const strip = makeStrip(ctx, parent?.bus ?? dest, track.fx ?? [], 60 / bpmAt(project, fromBeat))
+    const parent = routing.group(track)
+    const strip = makeStrip(ctx, null, track.fx, 60 / bpmAt(project, fromBeat))
     strips.set(track.id, strip)
     const on = isAudible(track, project.tracks) ? 1 : 0
     strip.mute.gain.value = on
@@ -404,16 +469,7 @@ export function scheduleProject(
     else strip.gain.gain.value = track.volume
     if (hasAutomation(track, 'pan')) scheduleLane(strip.pan.pan, track.automation!.pan, fromBeat, T, 1, track.pan)
     else strip.pan.pan.value = Math.max(-1, Math.min(1, track.pan))
-    for (const [rid, input] of returnInputs) {
-      const lane = track.automation?.[`send:${rid}`]
-      const level = track.sends?.[rid] ?? 0
-      if (!level && !lane?.length) continue
-      const send = ctx.createGain()
-      if (lane?.length) scheduleLane(send.gain, lane, fromBeat, T, 1, level)
-      else send.gain.value = level
-      strip.analyser.connect(send).connect(input)           // post fader, after pan
-      strip.sends.set(rid, send)
-    }
+    routing.wire(track, strip, buses, parent && strips.get(parent.id), { fromBeat, timeAt: T })
     if (track.type === 'group') continue
     const timbre = timbreOf(track)
     // the sound pack: a recorded instrument with a little room around it (wet into the same strip, so fader, mute
@@ -432,7 +488,7 @@ export function scheduleProject(
       }
       noteBus = input
     }
-    const la = lookahead(track)
+    const la = routing.latency(track) + mDelay
     const TT = (beat: number): number => T(beat) - la
     // how early (seconds before `when`, so <= 0) this track's sound may start: its plugins' delay, but not in the past.
     // Clamping to `when` made the first notes and clips at the start come late by that delay.
@@ -441,6 +497,7 @@ export function scheduleProject(
     const instrument = track.instrument?.vst ? makeVstInstrument(ctx, track.instrument) : null
     const midi: number[][] = []
     if (instrument) {
+      strip.instrument = instrument
       instrument.output.connect(strip.bus); strip.dispose.push(instrument.dispose)
       // the song's tempo and position for the plugin and its MIDI effects (arpeggiators and sequencers play in time)
       const at = when + earliest
@@ -564,21 +621,24 @@ export function scheduleProject(
     }
   }
 
-  const all = (): Strip[] => [...strips.values(), ...returns.values(), ...(masterChain ? [masterChain] : [])]
+  const dispose = (): void => {
+    for (const strip of strips.values()) disposeStrip(strip)
+    if (!opts.buses) buses.dispose()
+  }
   return {
     strips,
-    returns,
+    returns: buses.returns,
     stop: (fade = true) => {
       window.clearInterval(pumpTimer); pumpTimer = 0; pendingIx = pending.length
       const t = (ctx as AudioContext).currentTime ?? 0
-      for (const s of all()) {
+      for (const s of strips.values()) {
         try {
           if (fade && 'setTargetAtTime' in s.bus.gain) s.bus.gain.setTargetAtTime(0, t, 0.008)
         } catch { /* context closed */ }
       }
       const kill = (): void => {
         for (const n of [...nodes, ...sounding]) { try { n.stop() } catch { /* not started */ } }
-        for (const s of all()) { try { s.bus.disconnect() } catch { /* gone */ } for (const d of s.dispose) d() }
+        dispose()
       }
       if (fade) window.setTimeout(kill, 40)
       else kill()
@@ -588,7 +648,7 @@ export function scheduleProject(
       for (const n of [...nodes, ...sounding]) { try { n.stop(time) } catch { /* already stopped */ } }
       // return tracks keep their tail (reverb, echoes) for a moment, then everything is freed
       const free = Math.max(0, time - ((ctx as AudioContext).currentTime ?? 0)) * 1000 + 6000
-      window.setTimeout(() => { for (const s of all()) { try { s.bus.disconnect() } catch { /* gone */ } for (const d of s.dispose) d() } }, free)
+      window.setTimeout(dispose, free)
     }
   }
 }
@@ -598,6 +658,8 @@ export function scheduleProject(
 let ctx: AudioContext | null = null
 let master: GainNode | null = null
 let masterAnalyser: AnalyserNode | null = null
+let liveBuses: { graph: MixBuses; key: string; instances: number[] } | undefined
+let loadingBuses: Promise<MixBuses | undefined> | undefined
 let current: Scheduled | null = null
 let playing = false
 let startCtxTime = 0
@@ -638,12 +700,51 @@ function ensureContext(): AudioContext {
 /** the Studio's audio context (Settings → Audio: test tone, CPU load, the latency shown) */
 export function liveContext(): AudioContext { return ensureContext() }
 
+const insertSignature = (fx?: InsertFx[]) => (fx ?? []).map(f => f.vst ? { ...f, vst: { ...f.vst, state: undefined } } : f)
+const busSignature = (p: Project, bpm: number): string => JSON.stringify([
+  bpm, insertSignature(p.masterFx),
+  p.returns?.map(r => [r.id, r.effect, r.decay, r.delayBeats, r.feedback, insertSignature(r.fx)]) ?? []
+])
+
+// The live master and aux inserts run once across auditions, transport starts and loop wraps.
+function liveBusesFor(c: AudioContext, beat = 0): Promise<MixBuses | undefined> {
+  if (c !== ctx) return Promise.resolve(undefined)
+  if (playing && liveBuses) return Promise.resolve(liveBuses.graph)
+  const prepare = async (): Promise<MixBuses | undefined> => {
+    const project = useProjectStore.getState().project
+    const key = busSignature(project, bpmAt(project, beat))
+    const fx = [...(project.masterFx ?? []), ...(project.returns ?? []).flatMap(r => r.fx ?? [])]
+    const vst = fx.filter(f => f.vst)
+    if (liveBuses?.key === key && vst.every((f, i) => liveInstance(f.id) === liveBuses?.instances[i])) return liveBuses.graph
+    if (fx.length) await loadWorklets(c)
+    await Promise.all(vst.filter(f => f.on).map(f => prepareOne(f, c.sampleRate)))
+    if (c !== ctx) return undefined
+    if (playing && liveBuses) return liveBuses.graph
+    const latest = useProjectStore.getState().project
+    if (key !== busSignature(latest, bpmAt(latest, beat))) return prepare()
+    const graph = makeMixBuses(c, master!, latest, beat)
+    liveBuses?.graph.dispose()
+    liveBuses = { graph, key, instances: vst.map(f => liveInstance(f.id)) }
+    return graph
+  }
+  if (!loadingBuses) {
+    const pending = prepare().finally(() => { if (loadingBuses === pending) loadingBuses = undefined })
+    loadingBuses = pending
+  }
+  return loadingBuses
+}
+
 // Settings → Audio changed: a new output device is switched at once; a new sample rate or buffer size makes the
 // context again (playback stops first)
 onAudioSettings((_s, rebuild) => {
   if (!ctx) return
   if (!rebuild) { void applyOutput(ctx); return }
   if (playing) stop()
+  for (const [id, m] of monitors) stopMonitor(id, m)
+  monitorLoads.clear()
+  liveBuses?.graph.dispose()
+  liveBuses = undefined
+  loadingBuses = undefined
   stopTests(ctx)
   const old = ctx
   ctx = null; master = null; masterAnalyser = null
@@ -660,6 +761,7 @@ export function isPlaying(): boolean {
 function commitLoop(): void {
   if (!pendingLoop || !ctx || ctx.currentTime < pendingLoop.when) return
   current = pendingLoop.sched
+  stopScheduledMonitors(current)
   startCtxTime = pendingLoop.when
   startBeat = pendingLoop.beat
   playProject = pendingLoop.project
@@ -711,10 +813,9 @@ export function setRecordingClip(id: string | null): void {
 
 function structureSignature(p: Project): string {
   return JSON.stringify([
-    p.bpm, p.tempoMap ?? [], p.returns?.map((r) => [r.id, r.effect, r.decay, r.delayBeats, r.feedback]) ?? [],
-    (p.masterFx ?? []).map((f) => (f.vst ? { ...f, vst: { ...f.vst, state: undefined } } : f)),
+    p.tempoMap ?? [], busSignature(p, p.bpm),
     p.tracks.map((t) => [
-      t.id, t.type, t.name, t.parentId ?? '', t.automation ?? {}, Object.keys(t.sends ?? {}).filter((k) => (t.sends?.[k] ?? 0) > 0), (t.fx ?? []).map((f) => (f.vst ? { ...f, vst: { ...f.vst, state: undefined } } : f)),
+      t.id, t.type, t.name, trackOutputKey(t), t.automation ?? {}, insertSignature(t.fx),
       t.instrument ? [t.instrument.id, t.instrument.on] : 0,
       t.clips.filter((c) => !recordingClips.has(c.id)).map((c) => [c.id, c.startTime, c.duration, c.offset ?? 0, c.audioFile ?? '', c.gain ?? 1, c.warpBpm ?? 0, c.fadeIn ?? 0, c.fadeOut ?? 0,
         c.warpMarkers ?? [], (c.notes ?? []).map((n) => `${n.pitch}/${n.startTime}/${n.duration}/${n.velocity}`).join(';')])
@@ -743,15 +844,18 @@ async function startAt(beat: number, countInBars = 0): Promise<void> {
   await loadWorklets(c)                                       // Mastering processors as track effects
   await loadAllFiles(project)
   await prepareVst(project, c.sampleRate).catch((e) => console.warn('[vst]', e))   // plugins (starts the host if needed)
+  if (my !== epoch || c !== ctx) return                           // stopped or restarted meanwhile
+  const buses = await liveBusesFor(c, beat)
+  if (my !== epoch || c !== ctx || !buses) return
   useAudioStore.setState({ loading: false })
-  if (my !== epoch) return                                        // stopped or restarted meanwhile
   const latest = useProjectStore.getState().project
   lastSignature = structureSignature(latest)
   playedTempo = tempoKey(latest)
-  let when = c.currentTime + 0.06
+  let when = c.currentTime + Math.max(0.06, pluginLead(c, latest) + 0.02)
   if (countInBars > 0) when += scheduleCountIn(c, when + 60 / bpmAt(latest, beat) * Math.round(barAt(latest, beat).length) * countInBars, beat, countInBars)
   const loop = activeLoop(latest)
-  current = scheduleProject(c, master!, latest, beat, when, loop && beat < loop.end ? { untilBeat: loop.end } : {})
+  current = scheduleProject(c, master!, latest, beat, when, { buses, untilBeat: loop && beat < loop.end ? loop.end : undefined })
+  stopScheduledMonitors(current)
   pendingLoop = null
   startCtxTime = when
   startBeat = beat
@@ -776,7 +880,7 @@ function prepareLoop(): void {
   const endTime = startCtxTime + beatToSec(pp, loop.end) - beatToSec(pp, startBeat)
   if (endTime - ctx.currentTime > 0.35) return
   current.stopAt(endTime)
-  const sched = scheduleProject(ctx, master, p, loop.start, endTime, { untilBeat: loop.end })
+  const sched = scheduleProject(ctx, master, p, loop.start, endTime, { untilBeat: loop.end, buses: liveBuses?.graph })
   pendingLoop = { when: endTime, beat: loop.start, sched, project: p }
   if (recorder) loopWraps.push(endTime)
 }
@@ -898,7 +1002,7 @@ const hasSyncedAudio = (p: Project): boolean => p.tracks.some((t) => t.clips.som
 let playedTempo = ''
 
 function applyMix(): void {
-  if (!playing || !current || !ctx) return
+  if (!ctx) return
   const project = useProjectStore.getState().project
   const now = ctx.currentTime
   for (const sched of [current, pendingLoop?.sched]) {
@@ -911,18 +1015,25 @@ function applyMix(): void {
       if (!hasAutomation(t, 'pan')) s.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, t.pan)), now, 0.012)
       for (const [rid, send] of s.sends) if (!hasAutomation(t, `send:${rid}`)) send.gain.setTargetAtTime(t.sends?.[rid] ?? 0, now, 0.012)
     }
-    for (const r of project.returns ?? []) {
-      const s = sched.returns.get(r.id)
-      if (!s) continue
-      s.mute.gain.setTargetAtTime(r.muted ? 0 : 1, now, 0.012)
-      s.gain.gain.setTargetAtTime(r.volume, now, 0.012)
-      s.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, r.pan ?? 0)), now, 0.012)
-    }
+  }
+  for (const r of project.returns ?? []) {
+    const s = liveBuses?.graph.returns.get(r.id)
+    if (s) applyReturnMix(r, s, now)
   }
 }
 
 useProjectStore.subscribe((s, prev) => {
-  if (s.project === prev.project || !playing) return
+  if (s.project === prev.project) return
+  syncMonitors(s.project)
+  if (!playing) {
+    applyMix()
+    if (ctx && liveBuses && busSignature(s.project, s.project.bpm) !== busSignature(prev.project, prev.project.bpm)) {
+      void liveBusesFor(ctx).then(buses => {
+        for (const [id, m] of monitors) if (buses && m.buses !== buses) void monitorFor(id)
+      })
+    }
+    return
+  }
   const sig = structureSignature(s.project)
   // a new send (level from 0 to more) needs its connection: that changes the signature too
   if (sig !== lastSignature) restartSoon()
@@ -950,14 +1061,12 @@ function peakOfAnalyser(a: AnalyserNode): number {
 }
 
 export function trackLevel(trackId: string): number {
-  if (!playing) return 0
-  commitLoop()
-  const s = current?.strips.get(trackId) ?? current?.returns.get(trackId)
+  const s = scheduledStrip(trackId) ?? monitors.get(trackId)?.strip ?? liveBuses?.graph.returns.get(trackId)
   return s ? peakOfAnalyser(s.analyser) : 0
 }
 
 export function masterLevel(): number {
-  return playing && masterAnalyser ? peakOfAnalyser(masterAnalyser) : 0
+  return masterAnalyser ? peakOfAnalyser(masterAnalyser) : 0
 }
 
 // ── sample preview (library): optionally at the project tempo ──────────────────
@@ -1029,63 +1138,192 @@ export function seekPreview(seconds: number): void {
 
 // ── note preview (piano roll) ────────────────────────────────────────────────
 
-// a MIDI track with a VST instrument: the notes you play (Piano Roll, MIDI keyboard) sound through the plugin,
-// on its own live node (one per track), also while the song is stopped
-const monitors = new Map<string, { fxId: string; node: NonNullable<ReturnType<typeof makeVstInstrument>>; gain: GainNode; ctx: AudioContext }>()
-const monitorLoads = new Map<string, Promise<NonNullable<ReturnType<typeof makeVstInstrument>> | null>>()
+// Live notes share the scheduled instrument and inserts during playback. Otherwise the track has a monitor strip.
+interface TrackMonitor {
+  instrumentId: string | undefined
+  strip: Strip
+  effects: Track['fx']
+  effectInstances: number[]
+  bpm: number
+  buses: MixBuses
+  output: string
+  group?: Strip
+}
 
-function monitorFor(track: Track): Promise<NonNullable<ReturnType<typeof makeVstInstrument>> | null> {
-  // one at a time per track: quick notes while the plugin loads made several monitors
-  let p = monitorLoads.get(track.id)
-  if (!p) { p = makeMonitor(track).finally(() => monitorLoads.delete(track.id)); monitorLoads.set(track.id, p) }
+const monitors = new Map<string, TrackMonitor>()
+const monitorLoads = new Map<string, Promise<Strip | undefined>>()
+
+function scheduledStrip(trackId: string): Strip | undefined {
+  if (!playing) return undefined
+  commitLoop()
+  return current?.strips.get(trackId)
+}
+
+function disconnectMonitorStrip(strip: Strip): void {
+  strip.instrument?.output.disconnect(strip.bus)
+  disposeStrip(strip)
+}
+
+function stopMonitor(trackId: string, m: TrackMonitor): void {
+  disconnectMonitorStrip(m.strip)
+  m.strip.instrument?.dispose()
+  monitors.delete(trackId)
+}
+
+function stopScheduledMonitors(scheduled: Scheduled): void {
+  for (const [id, m] of monitors) if (scheduled.strips.has(id)) stopMonitor(id, m)
+}
+
+function applyMonitorMix(strip: Strip, track: Track, project: Project): void {
+  strip.mute.gain.value = isAudible(track, project.tracks) ? 1 : 0
+  strip.gain.gain.value = track.volume
+  strip.pan.pan.value = Math.max(-1, Math.min(1, track.pan))
+  for (const [id, send] of strip.sends) send.gain.value = track.sends?.[id] ?? 0
+}
+
+function monitorInstrument(track: Track): InsertFx | undefined {
+  return track.instrument?.vst && track.instrument.on ? track.instrument : undefined
+}
+
+function trackOutputKey(t: Track): string {
+  return JSON.stringify([t.parentId, t.outputBusId, Object.keys(t.sends ?? {}).filter(id => (t.sends?.[id] ?? 0) > 0).sort(),
+    Object.keys(t.automation ?? {}).filter(key => key.startsWith('send:') && hasAutomation(t, key as AutoParam)).sort()])
+}
+
+function syncMonitors(project: Project): void {
+  for (const [id, m] of monitors) {
+    const t = project.tracks.find((track) => track.id === id)
+    if (!t) {
+      stopMonitor(id, m)
+      continue
+    }
+    applyMonitorMix(m.strip, t, project)
+    if (monitorInstrument(t)?.id !== m.instrumentId || t.fx !== m.effects || project.bpm !== m.bpm ||
+        trackOutputKey(t) !== m.output) void monitorFor(id)
+  }
+}
+
+function monitorFor(trackId: string): Promise<Strip | undefined> {
+  const scheduled = scheduledStrip(trackId)
+  if (scheduled) return Promise.resolve(scheduled)
+  let p = monitorLoads.get(trackId)
+  if (!p) {
+    p = makeMonitor(ensureContext(), trackId).finally(() => {
+      if (monitorLoads.get(trackId) === p) monitorLoads.delete(trackId)
+    })
+    monitorLoads.set(trackId, p)
+  }
   return p
 }
 
-async function makeMonitor(track: Track): Promise<NonNullable<ReturnType<typeof makeVstInstrument>> | null> {
-  const fx = track.instrument
-  if (!fx?.vst || !fx.on) return null
-  const m = monitors.get(track.id)
-  // still the plugin copy that is loaded now, in the context that plays now (opening the plugin window or a new
-  // sample rate can load it again: notes then went to a copy nobody heard)
-  if (m && m.fxId === fx.id && m.node.instance === liveInstance(fx.id) && m.ctx === ctx) { m.gain.gain.value = track.volume; return m.node }
-  if (m) { m.node.dispose(); m.gain.disconnect(); monitors.delete(track.id) }
-  const c = ensureContext()
-  await loadWorklets(c)
-  await prepareOne(fx, c.sampleRate)                 // only this instrument, not every plugin of the project
-  await prepareMidiFx(useProjectStore.getState().project, track.id, c.sampleRate)   // and its MIDI effects
-  const node = makeVstInstrument(c, fx)
-  if (!node) return null
-  const gain = c.createGain()
-  gain.gain.value = track.volume
-  node.output.connect(gain).connect(master!)
-  monitors.set(track.id, { fxId: fx.id, node, gain, ctx: c })
-  return node
+async function makeMonitor(c: AudioContext, trackId: string): Promise<Strip | undefined> {
+  const project = useProjectStore.getState().project
+  const track = project.tracks.find((t) => t.id === trackId)
+  if (!track) return undefined
+  const buses = await liveBusesFor(c)
+  if (!buses || c !== ctx) return undefined
+  const active = scheduledStrip(trackId)
+  if (active) return active
+  const routing = channelRouting(c, project)
+  const parent = routing.group(track)
+  const group = parent ? await monitorFor(parent.id) : undefined
+  const output = trackOutputKey(track)
+  const latestTrack = useProjectStore.getState().project.tracks.find(t => t.id === trackId)
+  if (c !== ctx || !latestTrack) return undefined
+  if (track !== latestTrack) return makeMonitor(c, trackId)
+  const fx = monitorInstrument(track)
+  const m = monitors.get(trackId)
+  const instrument = m?.strip.instrument
+  const reuse = m && m.instrumentId === fx?.id && (!fx || instrument?.instance === liveInstance(fx.id))
+  const inserts = (track.fx ?? []).filter((f) => f.on && f.vst)
+  const sameInserts = reuse && m.effects === track.fx && m.bpm === project.bpm
+    && inserts.every((f, i) => liveInstance(f.id) === m.effectInstances[i])
+  if (sameInserts && m.buses === buses && m.output === output && m.group === group) return m.strip
+  if (fx || track.fx?.length) await loadWorklets(c)
+  await Promise.all([...inserts, ...(fx ? [fx] : [])].map((f) => prepareOne(f, c.sampleRate)))
+  if (fx && !reuse) await prepareMidiFx(project, trackId, c.sampleRate)
+  if (c !== ctx) return undefined
+  const scheduled = scheduledStrip(trackId)
+  if (scheduled) return scheduled
+  const latest = useProjectStore.getState().project
+  const t = latest.tracks.find((other) => other.id === trackId)
+  if (!t) return undefined
+  if (monitorInstrument(t)?.id !== fx?.id || t.fx !== track.fx || latest.bpm !== project.bpm ||
+      trackOutputKey(t) !== output || buses !== liveBuses?.graph) return makeMonitor(c, trackId)
+
+  if (sameInserts && monitors.get(trackId) === m) {
+    m.strip.analyser.disconnect()
+    m.strip.sends.clear()
+    routing.wire(t, m.strip, buses, group)
+    Object.assign(m, { buses, output, group })
+    applyMonitorMix(m.strip, t, latest)
+    return m.strip
+  }
+
+  const previous = monitors.get(trackId)
+  let node: VstInstrumentNode | undefined
+  if (fx) {
+    const sameInstance = previous === m && m?.instrumentId === fx.id && instrument?.instance === liveInstance(fx.id)
+    node = sameInstance ? instrument : makeVstInstrument(c, fx) ?? undefined
+  }
+  if (previous) {
+    if (node && previous.strip.instrument === node) disconnectMonitorStrip(previous.strip)
+    else stopMonitor(trackId, previous)
+  }
+  const strip = makeStrip(c, null, t.fx, 60 / latest.bpm)
+  strip.instrument = node
+  applyMonitorMix(strip, t, latest)
+  routing.wire(t, strip, buses, group)
+  node?.output.connect(strip.bus)
+  monitors.set(trackId, { instrumentId: fx?.id, strip, effects: t.fx, effectInstances: inserts.map((f) => liveInstance(f.id)), bpm: latest.bpm, buses, output, group })
+  if (previous && t.type === 'group') {
+    for (const [id, m] of monitors) if (m.group === previous.strip) void monitorFor(id)
+  }
+  return strip
 }
 
 /** gets a track's instrument ready to play notes (when it is chosen), so the first note does not wait for it */
-export function warmInstrument(track: Track): void { void monitorFor(track) }
+export function warmInstrument(track: Track): void {
+  if (!track.instrument?.vst || !track.instrument.on) return
+  const c = ensureContext()
+  if (c.state === 'suspended') void c.resume()
+  void monitorFor(track.id)
+}
 
 /** a note sounds for a moment; `hold`: it sounds until releaseNote (a key held on a MIDI keyboard) */
 export async function previewNote(pitch: number, velocity = 100, track?: Track, hold = false): Promise<void> {
   const c = ensureContext()
   if (c.state === 'suspended') await c.resume()
-  const inst = track ? await monitorFor(track) : null
+  const program = track && !track.instrument ? programOf(track) : null
+  const preset = program === null ? null : presetFor(program)
+  if (preset) await preparePreset(preset)
+  if (c !== ctx) return
+  const monitor = track?.id ? await monitorFor(track.id) : undefined
+  const buses = monitor ? undefined : await liveBusesFor(c)
+  if (c !== ctx || (track?.id && !monitor) || (!monitor && !buses)) return
+  // The transport may have taken over the track while its monitor was loading.
+  const strip = track ? scheduledStrip(track.id) ?? monitor : undefined
+  const inst = strip?.instrument
   if (inst) {
     const t = c.currentTime, v = Math.max(1, Math.min(127, Math.round(velocity)))
     inst.play(hold ? [[t, 0x90, pitch, v]] : [[t, 0x90, pitch, v], [t + 0.35, 0x80, pitch, 0]])
     return
   }
   if (hold && track?.instrument?.vst) return
-  const program = track && !track.instrument ? programOf(track) : null
-  const preset = program === null ? null : presetFor(program)
-  if (preset) { await preparePreset(preset); playSampleNote(c, master!, preset, pitch, velocity, c.currentTime + 0.01, 0.6); return }
-  playSynthNote(c, master!, pitch, velocity, c.currentTime + 0.01, 0.35, track ? timbreOf(track) : 'soft')
+  const bus = strip?.bus ?? buses!.input
+  if (preset) playSampleNote(c, bus, preset, pitch, velocity, c.currentTime + 0.01, 0.6)
+  else playSynthNote(c, bus, pitch, velocity, c.currentTime + 0.01, 0.35, track ? timbreOf(track) : 'soft')
 }
 
 /** the key of a held note comes up (only instruments hold notes; the built-in synth plays a short note) */
 export function releaseNote(pitch: number, track?: Track): void {
-  const m = track ? monitors.get(track.id) : undefined
-  if (m && ctx) m.node.play([[ctx.currentTime, 0x80, pitch, 0]])
+  if (!track) return
+  const release = (node: VstInstrumentNode | null | undefined): void => {
+    if (node && ctx) node.play([[ctx.currentTime, 0x80, pitch, 0]])
+  }
+  const node = scheduledStrip(track.id)?.instrument ?? monitors.get(track.id)?.strip.instrument
+  if (node) release(node)
+  else void monitorLoads.get(track.id)?.then((strip) => release(strip?.instrument))
 }
 
 // ── recording (microphone / audio interface) ─────────────────────────────────
@@ -1312,7 +1550,7 @@ export async function renderMix(opts: { bits: 16 | 24; normalize: boolean; tailS
   out.gain.value = useAudioStore.getState().masterVolume
   out.connect(off.destination)
   const vst = projectHasVst(project) && await prepareVstOffline(off, project)
-  const start = vst ? Math.max(lead, pluginLead(off, project)) : 0
+  const start = lead ? Math.max(lead, pluginLead(off, project)) : 0
   scheduleProject(off, out, project, 0, start)
   if (vst) pumpOffline(off, seconds + start)
   let full: AudioBuffer

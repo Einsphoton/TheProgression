@@ -1,3 +1,4 @@
+import { isArrangementTrack } from '../../types'
 // The effect rack of the Hardware rack look: the effects (and the instrument) of the selected track as rack modules
 // with knobs, at the right of the window. The same settings as the effects lane under the track.
 import React from 'react'
@@ -43,7 +44,7 @@ export function RackPanel(): React.ReactElement {
   const project = useProjectStore((s) => s.project)
   const selectedTrackId = useProjectStore((s) => s.selectedTrackId)
   const updateTrack = useProjectStore((s) => s.updateTrack)
-  const t = project.tracks.find((x) => x.id === selectedTrackId)
+  const t = project.tracks.find((x) => x.id === selectedTrackId && !isArrangementTrack(x.type))
   const small: React.CSSProperties = { fontSize: 10, padding: '1px 6px' }
   // the rack can be folded to a narrow strip at the right (remembered)
   const [folded, setFolded] = React.useState(() => { try { return localStorage.getItem('ams-rack-folded') === '1' } catch { return false } })

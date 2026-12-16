@@ -5,7 +5,7 @@ import React, { useRef } from 'react'
 import { useProjectStore } from '../../stores/project.store'
 import { useAudioStore } from '../../stores/audio.store'
 import { seek } from '../../audio/engine'
-import { bars, beatToSec } from '../../audio/timemap'
+import { barAt, bars, beatToSec } from '../../audio/timemap'
 import { mmss, RULER_TIME_MIN_PX } from '../../audio/transport'
 import { snapBeat } from '../../edit/grid'
 import { LOOP_H, MARKER_H, NUM_H, trackPointer } from './studioLayout'
@@ -16,7 +16,7 @@ const EDGE = 6
 
 export function Ruler({ beatWidth, totalBeats, popover }: { beatWidth: number; totalBeats: number; popover: (p: PopoverSpec) => void }): React.ReactElement {
   const project = useProjectStore((s) => s.project)
-  const { setLoop, addMarker, updateMarker, removeMarker, updateProject } = useProjectStore.getState()
+  const { setLoop, addMarker, updateMarker, removeMarker } = useProjectStore.getState()
   const ref = useRef<HTMLDivElement>(null)
   const beatAt = (clientX: number): number => Math.max(0, (clientX - ref.current!.getBoundingClientRect().left) / beatWidth)
   const loop = project.loop
@@ -94,24 +94,9 @@ export function Ruler({ beatWidth, totalBeats, popover }: { beatWidth: number; t
     })
   }
 
-  // ── signatures ──
   const editSignature = (e: React.MouseEvent): void => {
     e.preventDefault()
-    const list = bars(project, beatAt(e.clientX) + 1e-6)
-    const bar = list[list.length - 1]
-    if (!bar) return
-    const existing = (project.signatures ?? []).find((s) => s.bar === bar.index)
-    popover({
-      x: e.clientX, y: e.clientY, title: trf('Time signature from bar {n}', { n: bar.index + 1 }),
-      fields: [{ key: 'num', label: 'Beats per bar', value: String(bar.num), type: 'number' }, { key: 'den', label: 'Note value', value: String(bar.den), options: ['2', '4', '8', '16'] }],
-      onOk: (v) => {
-        const num = Math.max(1, Math.min(32, Math.round(Number(v.num) || bar.num)))
-        const den = Number(v.den) || 4
-        if (bar.index === 0) { updateProject({ timeSignature: [num, den] }); return }
-        updateProject({ signatures: [...(project.signatures ?? []).filter((s) => s.bar !== bar.index), { bar: bar.index, num, den }] })
-      },
-      danger: existing ? { label: 'Remove change', run: () => updateProject({ signatures: (project.signatures ?? []).filter((s) => s.bar !== bar.index) }) } : undefined
-    })
+    openSignature(e, beatAt(e.clientX), popover)
   }
 
   const barList = bars(project, totalBeats)
@@ -177,4 +162,49 @@ export function Ruler({ beatWidth, totalBeats, popover }: { beatWidth: number; t
       </div>
     </div>
   )
+}
+
+function openSignature(e: { clientX: number; clientY: number }, beat: number, popover: (p: PopoverSpec) => void): void {
+  const { project, updateProject } = useProjectStore.getState()
+  const bar = barAt(project, beat)
+  const existing = project.signatures?.some(s => s.bar === bar.index)
+  const other = (): NonNullable<typeof project.signatures> =>
+    (useProjectStore.getState().project.signatures ?? []).filter(s => s.bar !== bar.index)
+  popover({
+    x: e.clientX, y: e.clientY, title: trf('Time signature from bar {n}', { n: bar.index + 1 }),
+    fields: [{ key: 'num', label: 'Beats per bar', value: String(bar.num), type: 'number' },
+      { key: 'den', label: 'Note value', value: String(bar.den), options: ['1', '2', '4', '8', '16', '32'] }],
+    onOk: v => {
+      const num = Math.max(1, Math.min(32, Math.round(Number(v.num) || bar.num)))
+      const den = Number(v.den) || bar.den
+      if (bar.index === 0) updateProject({ timeSignature: [num, den] })
+      else updateProject({ signatures: [...other(), { bar: bar.index, num, den }].sort((a, b) => a.bar - b.bar) })
+    },
+    danger: existing ? { label: 'Remove change', run: () => updateProject({ signatures: other() }) } : undefined
+  })
+}
+
+export function SignatureLane({ beatWidth, totalBeats, popover }: {
+  beatWidth: number
+  totalBeats: number
+  popover: (p: PopoverSpec) => void
+}): React.ReactElement {
+  const project = useProjectStore(s => s.project)
+  const changes = new Set(project.signatures?.map(s => s.bar))
+  const points = bars(project, totalBeats).filter(b => b.index === 0 || changes.has(b.index))
+  const edit = (e: React.MouseEvent<HTMLDivElement>): void => {
+    if (e.target !== e.currentTarget) return
+    e.preventDefault()
+    const beat = Math.max(0, (e.clientX - e.currentTarget.getBoundingClientRect().left) / beatWidth)
+    openSignature(e, beat, popover)
+  }
+  return <div className="signature-lane" onDoubleClick={edit} onContextMenu={edit} title={tr('Double-click a bar to change its time signature')}>
+    {points.map(b => <button key={b.index} style={{ left: b.beat * beatWidth }}
+      title={trf('Time signature from bar {n}', { n: b.index + 1 })}
+      onContextMenu={e => { e.preventDefault(); openSignature(e, b.beat, popover) }}
+      onClick={e => {
+        const rect = e.currentTarget.getBoundingClientRect()
+        openSignature({ clientX: rect.left, clientY: rect.bottom }, b.beat, popover)
+      }}>{b.num}/{b.den}</button>)}
+  </div>
 }

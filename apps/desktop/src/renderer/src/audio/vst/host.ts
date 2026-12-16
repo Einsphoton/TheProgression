@@ -304,6 +304,9 @@ function releaseIdle(): void {
 export function projectPlugins(project: Project): InsertFx[] {
   const list: InsertFx[] = []
   for (const fx of project.masterFx ?? []) if (fx.type === 'vst' && fx.vst) list.push(fx)
+  for (const bus of project.returns ?? []) {
+    for (const fx of bus.fx ?? []) if (fx.type === 'vst' && fx.vst) list.push(fx)
+  }
   for (const t of project.tracks) {
     for (const fx of t.fx ?? []) if (fx.type === 'vst' && fx.vst) list.push(fx)
     if (t.instrument?.vst) {
@@ -446,6 +449,7 @@ export async function collectVstStates(project: Project): Promise<Project> {
   return {
     ...project,
     masterFx: project.masterFx?.map(withState),
+    returns: project.returns?.map((r) => r.fx?.some((f) => states.has(f.id)) ? { ...r, fx: r.fx.map(withState) } : r),
     tracks: project.tracks.map((t) => {
       let n = t
       if (t.fx?.some((f) => states.has(f.id))) n = { ...n, fx: t.fx!.map(withState) }

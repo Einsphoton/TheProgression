@@ -1,3 +1,4 @@
+import { isArrangementTrack } from '../../types'
 // The Mixer, built like the output section of a large-format console channel strip (owner's reference): a dark
 // blue-grey strip, a fader with a white cap and a dB scale, two orange LED meters with a red / yellow / white scale,
 // lit square buttons, the fader and peak values underneath and a pan knob at the bottom.
@@ -6,7 +7,7 @@ import { useProjectStore } from '../../stores/project.store'
 import { useAudioStore } from '../../stores/audio.store'
 import { masterLevel, trackLevel } from '../../audio/engine'
 import { tr } from '../../i18n/tr'
-import { InsertSlots, SendSlots, selectChannel, setInserts } from '../timeline/ChannelSlots'
+import { InsertSlots, OutputSlot, SendSlots, selectChannel, setInserts } from '../timeline/ChannelSlots'
 import { Icon } from '../layout/StudioIcon'
 import { AutomateButton, InstrumentSelect, MASTER_TRACK_ID, FxParams } from '../timeline/StudioLanes'
 import { useUIStore } from '../../stores/ui.store'
@@ -231,12 +232,11 @@ function Output({ channel, height, change, master = false }: {
   </>
 }
 
-function Card({ track, height, hints, groupName, edit, master = false }: {
-  track: Track; height: number; hints?: MixSuggestion[]; groupName?: string; edit: EditInsert; master?: boolean
+function Card({ track, height, hints, edit, master = false }: {
+  track: Track; height: number; hints?: MixSuggestion[]; edit: EditInsert; master?: boolean
 }): React.ReactElement {
   const update = (patch: Partial<Track>): void => useProjectStore.getState().updateTrack(track.id, patch)
   const selected = useProjectStore(s => s.selectedTrackId === track.id)
-  const groups = useProjectStore(s => s.project.tracks).filter(t => t.type === 'group')
   return <div className={`mix-strip${selected ? ' selected' : ''}${master ? ' master-strip' : ''}`} onPointerDown={() => {
     if (!master && !selected) { const st = useProjectStore.getState(); st.selectTrack(track.id); st.selectClip(null) }
   }}>
@@ -255,35 +255,34 @@ function Card({ track, height, hints, groupName, edit, master = false }: {
     </div>
     <Output channel={track} master={master} height={height} change={volume => master ? useAudioStore.getState().setMasterVolume(volume) : update({ volume })} />
     <div className="strip-pan">{master ? <Icon name="audio" size={27} /> : <PanKnob value={track.pan ?? 0} onChange={pan => update({ pan })} />}</div>
-    {master || track.type === 'group' || !groups.length ? <div className="strip-destination">Stereo Out</div> :
-      <select className="strip-destination" title={`${tr('Output')}: ${groupName ?? 'Stereo Out'}`} value={track.parentId ?? ''} onChange={e => { update({ parentId: e.target.value || undefined }); e.target.blur() }}>
-        <option value="">Stereo Out</option>{groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-      </select>}
+    {master ? <div className="strip-destination">{tr('Stereo Out')}</div> : <OutputSlot className="strip-destination" track={track} />}
   </div>
 }
 
 function ReturnStrip({ r, height }: { r: ReturnTrack; height: number }): React.ReactElement {
   const update = (patch: Partial<ReturnTrack>): void => useProjectStore.getState().updateReturn(r.id, patch)
   return <div className="mix-strip aux-strip">
-    <div className="strip-name" title={r.name}>{r.name}</div>
+    <input className="strip-name" aria-label={tr('Name')} key={r.name} defaultValue={r.name}
+      onBlur={e => update({ name: e.target.value.trim() || r.name })} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur() }} />
     <div className="strip-keys"><span style={{ ...lbl, flex: 1 }}>AUX</span>
       <Key label="M" on={r.muted} color="#ffb020" onClick={() => update({ muted: !r.muted })} title={tr('Mute')} />
       <button className="btn btn-ghost" style={{ padding: '0 6px' }} title={tr('Remove this return')} onClick={() => useProjectStore.getState().removeReturn(r.id)}>×</button>
     </div>
     <div className="strip-patch">
-      <b>{tr(r.effect === 'delay' ? 'Delay' : 'Reverb')}</b>
+      {r.effect && <b>{tr(r.effect === 'delay' ? 'Delay' : 'Reverb')}</b>}
       {r.effect === 'reverb' ? <label>{tr('Decay')} · {(r.decay ?? 2.2).toFixed(1)} s
-        <input type="range" min="0.3" max="8" step="0.1" value={r.decay ?? 2.2} onChange={e => update({ decay: Number(e.target.value) })} /></label> : <>
+        <input type="range" min="0.3" max="8" step="0.1" value={r.decay ?? 2.2} onChange={e => update({ decay: Number(e.target.value) })} /></label> : r.effect === 'delay' && <>
         <select title={tr('Delay time in the song tempo')} value={r.delayBeats ?? 0.75} onChange={e => update({ delayBeats: Number(e.target.value) })}>
           {['1/16','1/8','1/8 ·','1/4','1/4 ·','1/2'].map((label,i) => <option key={label} value={[.25,.5,.75,1,1.5,2][i]}>{label}</option>)}
         </select>
         <label>{tr('Feedback')} · {Math.round((r.feedback ?? .4) * 100)}%
           <input type="range" min="0" max="0.9" step="0.01" value={r.feedback ?? .4} onChange={e => update({ feedback: Number(e.target.value) })} /></label>
       </>}
+      <InsertSlots track={r} />
     </div>
     <Output channel={r} height={height} change={volume => update({ volume })} />
     <div className="strip-pan"><PanKnob value={r.pan ?? 0} onChange={pan => update({ pan })} /></div>
-    <div className="strip-destination">Stereo Out</div>
+    <div className="strip-destination">{tr('Stereo Out')}</div>
   </div>
 }
 
@@ -362,7 +361,7 @@ export function Mixer(): React.ReactElement {
   const edit: EditInsert = (trackId, fxId) => { setDetails(true); setFocus({ trackId, fxId }) }
   const volume = useAudioStore(s => s.masterVolume)
   const masterFx = useProjectStore(s => s.project.masterFx)
-  const master: Track = { id: MASTER_TRACK_ID, name: tr('MASTER'), volume, fx: masterFx, type: 'audio', pan: 0, muted: false, soloed: false, clips: [], color: '#cbd5e1' }
+  const master: Track = { id: MASTER_TRACK_ID, name: tr('Stereo Out'), volume, fx: masterFx, type: 'audio', pan: 0, muted: false, soloed: false, clips: [], color: '#cbd5e1' }
   const owner = focus?.trackId === MASTER_TRACK_ID ? master : tracks.find(t => t.id === focus?.trackId)
   const focusedFx = owner?.fx?.find(f => f.id === focus?.fxId)
   const box0 = useRef<HTMLDivElement>(null)
@@ -405,12 +404,13 @@ export function Mixer(): React.ReactElement {
   const takeAll = (): void => { for (const s of suggestions) if (s.kind !== 'info' && !applied.has(s.id)) take(s) }
   const hintsOf = (id: string): MixSuggestion[] => suggestions.filter((s) => s.kind !== 'info' && !applied.has(s.id) && s.tracks.includes(id))
 
-  const shown = tracks
+  const shown = tracks.filter(t => !isArrangementTrack(t.type))
   const issues = suggestions.filter((s) => s.kind !== 'info' && !applied.has(s.id))
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'radial-gradient(ellipse at 40% 0%, #20262d 0%, #121519 70%)', fontFamily: C.font }}>
       <div className="editor-caption"><Icon name="aux" />{tr('Mixer')}
         <span style={{ fontSize: 11, color: C.label, border: '1px solid #2a3340', borderRadius: 999, padding: '2px 9px' }}>{trf('{n} tracks · {r} returns', { n: shown.length, r: returns.length })}</span>
+        <button onClick={() => useProjectStore.getState().addReturn()}>+ {tr('Bus')}</button>
         <button onClick={() => useProjectStore.getState().addReturn('reverb')}>+ {tr('Reverb')}</button>
         <button onClick={() => useProjectStore.getState().addReturn('delay')}>+ {tr('Delay')}</button>
         <span style={{ flex: 1 }} />
@@ -426,7 +426,7 @@ export function Mixer(): React.ReactElement {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1, color: 'var(--text-muted)' }}>{tr('No tracks yet. Add tracks in the Studio.')}</div>
           )}
           {shown.map((t) => (
-            <Card key={t.id} edit={edit} track={t} height={h} hints={hintsOf(t.id)} groupName={tracks.find((g) => g.id === t.parentId)?.name} />
+            <Card key={t.id} edit={edit} track={t} height={h} hints={hintsOf(t.id)} />
           ))}
           {returns.map(r => <ReturnStrip key={r.id} r={r} height={h} />)}
           <Card master edit={edit} track={master} height={h} />

@@ -4,14 +4,15 @@ import { INSERT_LABEL } from '../../audio/fx'
 import { tr } from '../../i18n/tr'
 import { useProjectStore } from '../../stores/project.store'
 import { useUIStore } from '../../stores/ui.store'
-import type { InsertFx, Track } from '../../types'
+import type { InsertFx, ReturnTrack, Track } from '../../types'
 import { Icon } from '../layout/StudioIcon'
 import { dbOf } from './HeaderParts'
 import { AutomateButton, FxAddSelect, FxParams, MASTER_TRACK_ID, openPlugin, PresetSelect } from './StudioLanes'
 
-export function setInserts(track: Track, fx: InsertFx[]): void {
+export function setInserts(track: Track | ReturnTrack, fx: InsertFx[]): void {
   const st = useProjectStore.getState()
   if (track.id === MASTER_TRACK_ID) st.updateProject({ masterFx: fx })
+  else if (!('type' in track)) st.updateReturn(track.id, { fx })
   else {
     const removed = (track.fx ?? []).filter(old => !fx.some(f => f.id === old.id))
     if (!removed.length) { st.updateTrack(track.id, { fx }); return }
@@ -22,10 +23,11 @@ export function setInserts(track: Track, fx: InsertFx[]): void {
   }
 }
 
-export function InsertSlots({ track, onEdit }: { track: Track; onEdit?: (trackId: string, fxId: string) => void }): React.ReactElement {
+export function InsertSlots({ track: channel, onEdit }: { track: Track | ReturnTrack; onEdit?: (trackId: string, fxId: string) => void }): React.ReactElement {
+  const track: Track = 'type' in channel ? channel : { ...channel, type: 'audio', color: '#f6b861', clips: [], soloed: false }
   const [expanded, expand] = useState('')
   const list = track.fx ?? []
-  const set = (fx: InsertFx[]): void => setInserts(track, fx)
+  const set = (fx: InsertFx[]): void => setInserts(channel, fx)
   const move = (i: number, j: number): void => {
     if (i < 0 || j < 0 || j >= list.length || i === j) return
     const copy = [...list]
@@ -52,7 +54,7 @@ export function InsertSlots({ track, onEdit }: { track: Track; onEdit?: (trackId
         </div>
         {expanded === fx.id && <div className="fx-parameters">
           {fx.vst ? <PresetSelect fx={fx} /> : <FxParams track={track} fx={fx} set={patch} />}
-          <AutomateButton track={track} fx={fx} />
+          {'type' in channel && <AutomateButton track={track} fx={fx} />}
         </div>}
       </React.Fragment>
     })}
@@ -79,14 +81,35 @@ export function SendSlots({ track }: { track: Track }): React.ReactElement {
     })}
     <select value="" title={tr('Sends')} onChange={e => {
       const id = e.target.value; e.target.blur()
-      if (id === 'reverb' || id === 'delay') addReturn(id, track.id)
+      if (id === 'bus') addReturn(undefined, track.id)
+      else if (id === 'reverb' || id === 'delay') addReturn(id, track.id)
       else if (id) setSend(track.id, id, 0.25)
     }}>
       <option value="">+ {tr('Send')}</option>
       {returns.filter(r => !routed(r.id)).map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-      <optgroup label={tr('New bus')}><option value="reverb">+ {tr('Reverb')}</option><option value="delay">+ {tr('Delay')}</option></optgroup>
+      <optgroup label={tr('New bus')}><option value="bus">+ {tr('Bus')}</option><option value="reverb">+ {tr('Reverb')}</option><option value="delay">+ {tr('Delay')}</option></optgroup>
     </select>
   </div>
+}
+
+export function OutputSlot({ track, className }: { track: Track; className?: string }): React.ReactElement {
+  const project = useProjectStore(s => s.project)
+  const { addReturn, updateTrack } = useProjectStore.getState()
+  const buses = project.returns ?? []
+  const groups = track.type === 'group' ? [] : project.tracks.filter(t => t.type === 'group')
+  const destination = buses.find(r => r.id === track.outputBusId) ?? groups.find(t => t.id === track.parentId)
+  return <select className={className} aria-label={tr('Output')} title={destination?.name ?? tr('Stereo Out')} value={destination?.id ?? ''} onChange={e => {
+    const id = e.target.value
+    if (id === 'new-bus') addReturn(undefined, track.id, undefined, true)
+    else if (buses.some(r => r.id === id)) updateTrack(track.id, { outputBusId: id })
+    else updateTrack(track.id, { parentId: id || undefined, outputBusId: undefined })
+    e.target.blur()
+  }}>
+    <option value="">{tr('Stereo Out')}</option>
+    {groups.length > 0 && <optgroup label={tr('Groups')}>{groups.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}
+    {buses.length > 0 && <optgroup label={tr('Bus')}>{buses.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup>}
+    <option value="new-bus">+ {tr('New bus')}</option>
+  </select>
 }
 
 export function selectChannel(id: string): void {

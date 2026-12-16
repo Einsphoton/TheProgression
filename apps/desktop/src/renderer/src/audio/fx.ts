@@ -52,7 +52,7 @@ export function makeEffect(ctx: BaseAudioContext, r: ReturnTrack, secPerBeat: nu
   return { input, output }
 }
 
-export const RETURN_DEFAULTS: Record<ReturnTrack['effect'], Partial<ReturnTrack>> = {
+export const RETURN_DEFAULTS: Record<NonNullable<ReturnTrack['effect']>, Partial<ReturnTrack>> = {
   reverb: { decay: 2.2 },
   delay: { delayBeats: 0.75, feedback: 0.4 },
 }

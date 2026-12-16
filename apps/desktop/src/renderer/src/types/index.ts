@@ -1,6 +1,20 @@
 import type { BassStyle, DrumStyle, GuitarStyle } from '../lib/band'
 
-export type TrackType = 'vocal' | 'instrument' | 'audio' | 'midi' | 'group'
+export type TrackType = 'vocal' | 'instrument' | 'audio' | 'midi' | 'group' | 'folder' | 'chord' | 'notepad'
+
+export type ArrangementTrackType = 'folder' | 'chord' | 'notepad'
+
+export const isArrangementTrack = (type: string): type is ArrangementTrackType =>
+  type === 'folder' || type === 'chord' || type === 'notepad'
+
+export interface ArrangementRegion {
+  id: string
+  beat: number
+  duration: number
+  title: string
+  text?: string
+  lyrics?: boolean
+}
 
 export interface Note {
   id: string
@@ -26,6 +40,9 @@ export interface Track {
   aiVoice?: string
   instrumentId?: string
   parentId?: string           // inside this group track (its sound goes through the group)
+  folderId?: string           // visual containment in the arrangement
+  regions?: ArrangementRegion[]
+  outputBusId?: string        // route the channel output to an aux instead of Stereo Out or its group
   collapsed?: boolean         // group tracks: children hidden in the Studio
   sends?: Record<string, number>          // return track id -> send level 0..1 (post fader)
   automation?: Partial<Record<AutoParam, AutoPoint[]>>
@@ -84,7 +101,8 @@ export interface SignaturePoint { bar: number; num: number; den: number }       
 export interface ReturnTrack {
   id: string
   name: string
-  effect: 'reverb' | 'delay'
+  effect?: 'reverb' | 'delay' // legacy wet-only return, omitted for a blank aux
+  fx?: InsertFx[]
   volume: number
   muted: boolean
   pan: number
@@ -130,6 +148,8 @@ export interface Project {
   tracks: Track[]
   loop?: LoopRange
   markers?: Marker[]
+  showTempoTrack?: boolean
+  showSignatureTrack?: boolean
   tempoMap?: TempoPoint[]          // tempo changes after beat 0 (beat 0 uses `bpm`)
   signatures?: SignaturePoint[]    // time signature changes after bar 0 (bar 0 uses `timeSignature`)
   returns?: ReturnTrack[]

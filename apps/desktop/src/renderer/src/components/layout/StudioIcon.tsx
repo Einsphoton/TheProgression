@@ -16,6 +16,11 @@ const paths = {
   plus: 'M5 12h14M12 5v14', close: 'M6 6l12 12M18 6L6 18', expand: 'M3 10V4h6m6 0h6v6m0 4v6h-6M9 20H3v-6',
   import: 'M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5', group: 'M2 6h8l2 2h10v12H2z',
   create: 'M5 6l3-3 13 13-3 3z M9 10l3-3 M17 2v6m-3-3h6 M5 14v7m-3-3.5h6',
+  folder: 'M2 8V5h7l3 3h10v12H2z M2 11h20',
+  chord: 'M5 20V8m0 2 7-3m0 12V6m0 2 7-3m0 11V4 M3 20c0-1 2-2 3-1 1 1-1 3-2 3s-1-1-1-2z M10 18c0-1 2-2 3-1 1 1-1 3-2 3s-1-1-1-2z M17 15c0-1 2-2 3-1 1 1-1 3-2 3s-1-1-1-2z',
+  notepad: 'M5 3h10l4 4v14H5z M15 3v5h4 M8 11h8m-8 3h8m-8 3h5',
+  tempo: 'M3 20 8 4h8l5 16z M12 15l6-8 M9 18h6',
+  signature: 'M9 3H5v5h4V3zm10 0h-4v5h4V3z M4 12h16m-11 3-4 4h5m-1-4v7m10-7-4 4h5m-1-4v7',
   power: 'M12 2v10M7 5a9 9 0 1 0 10 0',
 }
 export function Icon({ name, size = 16 }: { name: keyof typeof paths; size?: number }): React.ReactElement {

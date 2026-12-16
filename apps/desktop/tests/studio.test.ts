@@ -1,7 +1,7 @@
 // Tests of the Studio logic that does not need a sound card: tempo map, automation, warp markers,
 // loop recording passes, comping, groups, several clips at once, loop range and markers.
 // Run: pnpm --filter ai-music-studio-desktop test   (bundled with esbuild, run with node)
-import { barAt, bars, beatToSec, bpmAt, formatPosition, isDownbeat, secToBeat } from '../src/renderer/src/audio/timemap'
+import { barAt, bars, beatAtBar, beatToSec, bpmAt, formatPosition, isDownbeat, secToBeat } from '../src/renderer/src/audio/timemap'
 import { applyGain, lowShare, mixTracks, peakScan, sumParts } from '../src/renderer/src/audio/dsp/kernels'
 import { valueAt } from '../src/renderer/src/audio/automation'
 import { beatOfSrc, srcOfBeat, validMarkers, warpSegments } from '../src/renderer/src/audio/warp'
@@ -16,6 +16,9 @@ import { DEFAULT_PARAMS, paramsFromSettings, settingsOf, toRequest } from '../sr
 import { settingLines } from '../src/renderer/src/lib/songSettings'
 import { autoStructure } from '../src/renderer/src/lib/lyrics'
 import { installProgress, rapLyrics } from '../src/renderer/src/lib/singer'
+import { buildRows } from '../src/renderer/src/components/timeline/studioLayout'
+import { quantizeSelection } from '../src/renderer/src/edit/quantize'
+import { CHORD_QUALITIES, chordPreviewNotes, formatChordSymbol, readChordSymbol } from '../src/renderer/src/edit/chordSymbols'
 import { snapDrag } from '../src/renderer/src/edit/grid'
 import { armedTrack, inputChannel, pickInput } from '../src/renderer/src/audio/recInput'
 import { minMax } from '../src/renderer/src/audio/wave'
@@ -37,7 +40,7 @@ import { paramEvents, fxParamOf } from '../src/renderer/src/audio/automation'
 import { buildMap, comboTaken, eventToCombo } from '../src/renderer/src/shortcuts/registry'
 import { parseMidi, writeMidi } from '../src/renderer/src/lib/midiFile'
 import { keyOf, profileFor, specialKey, keyLabel } from '../src/renderer/src/midi/devices'
-import { isInstrumentLike } from '../src/renderer/src/audio/vst/host'
+import { isInstrumentLike, projectPlugins } from '../src/renderer/src/audio/vst/host'
 import { parseProject } from '../src/renderer/src/project/format'
 import { GENRES, generateSong, romanChord, toMode } from '../src/renderer/src/lib/songgen'
 import { buildMultiBank, noteNumber } from '../src/renderer/src/audio/soundbank'
@@ -101,6 +104,7 @@ const near = (a: number, b: number, eps = 1e-6): boolean => Math.abs(a - b) < ep
 
 // ── tempo map ──
 const p0 = { bpm: 120, timeSignature: [4, 4] as [number, number], tempoMap: [{ beat: 8, bpm: 60 }], signatures: [{ bar: 2, num: 3, den: 4 }] }
+check('bar to beat follows the signature map', beatAtBar(p0, 2) === 8 && beatAtBar(p0, 3) === 11)
 check('beatToSec before change', near(beatToSec(p0, 4), 2))
 check('beatToSec after change', near(beatToSec(p0, 10), 4 + 2))
 check('secToBeat inverse', near(secToBeat(p0, beatToSec(p0, 13.7)), 13.7))
@@ -202,6 +206,24 @@ const ta = useProjectStore.getState().project.tracks.find((t) => t.id === a.id)!
 check('return removed cleanly', !useProjectStore.getState().project.returns!.length && !(r.id in (ta.sends ?? {})) && !ta.automation?.[`send:${r.id}`])
 
 check('return removal also cleans all other source tracks', useProjectStore.getState().project.tracks.every(t => !t.sends?.[r.id]))
+
+// An empty aux can sum track outputs at unity and can also receive parallel sends.
+{
+  const st = useProjectStore.getState
+  st().addReturn(undefined, a.id, 'Guitars', true)
+  const bus = st().project.returns![0]
+  check('a blank aux is created at unity without a fixed effect', bus.name === 'Guitars' && bus.volume === 1 && bus.effect === undefined)
+  check('an output bus changes the destination without adding a parallel send',
+    st().project.tracks.some(t => t.id === a.id && t.outputBusId === bus.id && t.sends?.[bus.id] === undefined))
+  st().setSend(c.id, bus.id, 0.25)
+  st().updateReturn(bus.id, { fx: [{ id: 'aux-insert', type: 'vst', on: true, p: {},
+    vst: { pluginId: 'effect', name: 'Effect', vendor: 'Vendor', format: 'VST3', xml: '', state: 'saved-settings' } }] })
+  const reopened = parseProject(JSON.stringify({ format: 'ams-project', version: 1, project: st().project }))
+  check('the project round trips aux outputs and includes aux inserts in plugin preparation',
+    reopened.tracks.some(t => t.outputBusId === bus.id) && projectPlugins(reopened).some(f => f.id === 'aux-insert' && f.vst?.state === 'saved-settings'))
+  st().removeReturn(bus.id)
+  check('deleting an aux clears its output routes and sends', st().project.tracks.every(t => t.outputBusId !== bus.id && t.sends?.[bus.id] === undefined))
+}
 
 // split respects warp markers: the right part starts at the file second that plays there
 useProjectStore.getState().newProject()
@@ -465,10 +487,78 @@ check('search by stem name and several words', matchesQuery(stemT, 'vocals midni
   check('vst frame round trip', !!u && u.instance === 7 && u.seq === 42 && u.block[1][2] === 6 && new DataView(buf).getUint16(14, true) === 1)
 }
 
+// Arrangement visibility is independent of output routing and survives a project round trip.
+{
+  const store = useProjectStore.getState()
+  const before = store.project
+  const track = { color: '#888', volume: 0.8, pan: 0, muted: false, soloed: false, clips: [] }
+  const tracks: Track[] = [
+    { ...track, id: 'folder', type: 'folder', name: 'Verse' },
+    { ...track, id: 'memo', type: 'notepad', name: 'Lyrics', folderId: 'folder',
+      regions: [{ id: 'card', beat: 4, duration: 4, title: 'Verse 1', text: 'Line 1\nLine 2', lyrics: true }] },
+    { ...track, id: 'music', type: 'midi', name: 'Keys', folderId: 'folder', parentId: 'bus' },
+    { ...track, id: 'bus', type: 'group', name: 'Group' }
+  ]
+  const reopened = parseProject(JSON.stringify({ format: 'ams-project', version: 1,
+    project: { ...before, tracks, showTempoTrack: true, showSignatureTrack: true } }))
+  check('arrangement project round trip', reopened.tracks[1].regions?.[0].text === 'Line 1\nLine 2'
+    && reopened.tracks[2].parentId === 'bus' && !!reopened.showTempoTrack && !!reopened.showSignatureTrack)
+  check('folder lists its tracks', buildRows(reopened).map(r => r.track.id).join() === 'folder,memo,music,bus')
+  reopened.tracks[0].collapsed = true
+  check('closed folder hides its tracks', buildRows(reopened).map(r => r.track.id).join() === 'folder,bus')
+  store.setProject({ ...reopened, tracks: reopened.tracks.map(t => ({ ...t, collapsed: false })) })
+  store.groupTracks(['music'])
+  const group = useProjectStore.getState().project.tracks.find(t => t.id !== 'bus' && t.type === 'group')
+  check('grouping within a folder keeps the group inside it', group?.folderId === 'folder'
+    && buildRows(useProjectStore.getState().project).some(r => r.kind === 'track' && r.track.id === 'music' && r.depth === 2))
+  if (group) store.ungroup(group.id)
+  check('ungrouping inside a folder keeps the member inside the folder',
+    useProjectStore.getState().project.tracks.find(t => t.id === 'music')?.folderId === 'folder')
+  store.setProject(reopened)
+  store.removeTrack('folder')
+  check('deleting the folder keeps member tracks and audio routing', useProjectStore.getState().project.tracks
+    .some(t => t.id === 'music' && !t.folderId && t.parentId === 'bus'))
+  store.setProject(before)
+}
+
+{
+  const store = useProjectStore.getState()
+  const before = store.project
+  const midi = { id: 'midi-test', type: 'midi', name: 'Keys', color: '#888', volume: 0.8, pan: 0, muted: false, soloed: false,
+    clips: ['one', 'two'].map(id => ({ id, name: id, startTime: 0, duration: 4, notes: [
+      { id: 'a-' + id, pitch: 60, duration: 0.5, velocity: 100, startTime: 0.19 },
+      { id: 'b-' + id, pitch: 60, duration: 0.5, velocity: 100, startTime: 0.67 }
+    ] })) } satisfies Track
+  const options = { grid: '1/16', strength: 1, ends: false, swing: 0 }
+  store.setProject({ ...before, tracks: [midi] })
+  store.selectTrack(midi.id)
+  store.selectClips(['one', 'two'])
+  store.selectNotes(['a-two'])
+  quantizeSelection(options, true)
+  const times = (): number[][] => useProjectStore.getState().project.tracks[0].clips.map(c => c.notes!.map(n => n.startTime))
+  check('Piano Roll Q quantizes the selected notes only', times().join() === '0.19,0.67,0.25,0.67')
+  quantizeSelection(options)
+  check('arrangement Q quantizes all selected MIDI clips despite a previous note selection', times().join() === '0.25,0.75,0.25,0.75')
+  store.selectClip(null); store.selectNotes([]); store.selectTrack(null); store.setProject(before)
+}
+
+{
+  const inversion = readChordSymbol('F♯m7 / A')
+  check('chord editor preserves roots and slash bass notes', !!inversion && formatChordSymbol(inversion) === 'F#m7/A')
+  check('chord preview places the slash bass below the voicing', chordPreviewNotes(inversion).join() === '57,66,69,73,76')
+  check('all chord editor voicings round trip', CHORD_QUALITIES.every(q => q.voicings.every(([suffix]) => {
+    const chord = readChordSymbol('Db' + suffix)
+    return !!chord && chord.suffix === suffix && chordPreviewNotes(chord).length >= 2
+  })))
+  check('unrecognized chord suffix is preserved as text', readChordSymbol('C7alt')?.suffix === '7alt'
+    && !chordPreviewNotes(readChordSymbol('C7alt')).length)
+}
+
 // ── own shortcuts: only free keys, in addition to the layout ──
 {
   const own = { 'track.group': ['Ctrl+Alt+G'], 'transport.stop': ['Space'] }
   const m = buildMap('ableton', own)
+  check('Q quantizes in both layouts', m.get('q') === 'edit.quantize' && buildMap('cubase').get('q') === 'edit.quantize')
   check('X toggles the bottom mixer in both layouts', m.get('x') === 'view.mixer' && buildMap('cubase').get('x') === 'view.mixer')
   check('editor shortcuts', m.get('p') === 'view.pianoRoll' && m.get('e') === 'view.pianoRoll' && m.get('i') === 'view.inspector')
   const macNew = eventToCombo({ key: 'Dead', code: 'KeyN', ctrlKey: false, metaKey: true, altKey: true, shiftKey: false })

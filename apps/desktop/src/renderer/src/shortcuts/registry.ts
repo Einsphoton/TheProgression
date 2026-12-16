@@ -118,7 +118,7 @@ export const PRESETS: Record<PresetId, Preset> = {
       'grid.narrow': ['Ctrl+1'],
       'grid.triplet': ['Ctrl+3'],
       'grid.widen': ['Ctrl+2'],
-      'edit.quantize': ['Ctrl+U'],
+      'edit.quantize': ['Ctrl+U', 'Q'],
       'edit.quantizeSettings': ['Ctrl+Shift+U'],
       'clip.nudgeLeft': ['ArrowLeft'],
       'clip.nudgeRight': ['ArrowRight'],

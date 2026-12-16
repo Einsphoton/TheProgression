@@ -15,6 +15,7 @@ import type { AutoParam, InsertFx, InsertType, ReturnTrack, TakeLane, Track } fr
 import { AUTO_HEIGHT, AUTO_MIN_HEIGHT, FX_HEIGHT, HEADER_WIDTH, openLanes, RETURN_HEIGHT, TAKE_HEIGHT, TEMPO_HEIGHT, trackPointer } from './studioLayout'
 import { AUTOMATABLE, fromUnit, INSERT_LABEL, INSERT_PARAMS, insertDefaults, toUnit } from '../../audio/fx'
 import { useAudioStore } from '../../stores/audio.store'
+import { useUIStore } from '../../stores/ui.store'
 import { nanoid } from 'nanoid'
 import type { PopoverSpec } from './Popover'
 import { useMidiHw, mapAutomationLane } from '../../midi/hardware'
@@ -500,14 +501,15 @@ export function InstrumentSelect({ track, style, onChange }: { track: Track; onC
 export function setInstrument(track: Track, p: PluginInfo): void {
   const fx = pluginSlot(p)
   useProjectStore.getState().updateTrack(track.id, { instrument: fx })
-  void openPlugin(fx, track.name).then(() => {
-    const t = useProjectStore.getState().project.tracks.find((x) => x.id === track.id)
-    if (t) warmInstrument(t)
-  })
+  void openPlugin(fx, track.name)
 }
 
 export async function openPlugin(fx: InsertFx, trackName: string): Promise<void> {
-  try { await showVstEditor(fx, liveSampleRate(), trackName) }
+  try {
+    await showVstEditor(fx, liveSampleRate(), trackName)
+    const track = useProjectStore.getState().project.tracks.find((t) => t.instrument?.id === fx.id)
+    if (track) warmInstrument(track)
+  }
   catch (e) { window.alert(trf('The plugin could not be opened: {m}', { m: (e as Error).message })) }
 }
 
@@ -527,35 +529,49 @@ export function TempoLane({ beatWidth, popover }: { beatWidth: number; popover: 
   const extra = project.tempoMap ?? []
   const setExtra = (list: typeof extra): void => updateProject({ tempoMap: list.filter((t) => t.beat > 0).sort((a, b) => a.beat - b.beat) })
 
-  const edit = (e: React.MouseEvent, beat: number, bpm: number, isFirst: boolean): void => {
+  const edit = (e: React.MouseEvent, beat: number, bpm: number): void => {
     e.preventDefault(); e.stopPropagation()
+    const current = (): typeof extra => useProjectStore.getState().project.tempoMap ?? []
+    const isFirst = beat === 0
     popover({
       x: e.clientX, y: e.clientY, title: isFirst ? tr('Tempo at the start') : trf('Tempo from beat {n}', { n: beat.toFixed(2) }),
       fields: [{ key: 'bpm', label: 'BPM', value: String(bpm), type: 'number' }],
-      onOk: (v) => {
+      onOk: v => {
         const n = Math.max(20, Math.min(400, Number(v.bpm) || bpm))
         if (isFirst) setBpm(n)
-        else setExtra(extra.map((t) => (t.beat === beat ? { ...t, bpm: n } : t)))
+        else setExtra([...current().filter(t => t.beat !== beat), { beat, bpm: n }])
       },
-      danger: isFirst ? undefined : { label: 'Delete', run: () => setExtra(extra.filter((t) => t.beat !== beat)) }
+      danger: extra.some(t => t.beat === beat) ? { label: 'Delete', run: () => setExtra(current().filter(t => t.beat !== beat)) } : undefined
     })
   }
 
   const drag = (e: React.PointerEvent, beat: number): void => {
     if (e.button !== 0) return
     e.stopPropagation()
-    trackPointer((ev) => {
+    const point = extra.find(t => t.beat === beat)
+    if (!point) return
+    let last = beat
+    const x0 = e.clientX
+    trackPointer(ev => {
+      if (Math.abs(x0 - ev.clientX) < 3 && last === beat) return
       const nb = Math.max(0.25, snapBeat(beatAt(ev.clientX), ev.altKey))
-      setExtra(extra.map((t) => (t.beat === beat ? { ...t, beat: nb } : t)))
-      beat = nb
+      if (nb === last) return
+      const current = useProjectStore.getState().project.tempoMap ?? []
+      if (current.some(t => t.beat === nb)) return
+      setExtra([...current.filter(t => t.beat !== last), { ...point, beat: nb }])
+      last = nb
     })
   }
 
   return (
     <div ref={ref}
-      onDoubleClick={(e) => { if (e.target !== e.currentTarget) return; const b = snapBeat(beatAt(e.clientX)); if (b > 0) setExtra([...extra.filter((t) => t.beat !== b), { beat: b, bpm: pts.filter((p) => p.beat <= b).pop()?.bpm ?? project.bpm }]) }}
+      onDoubleClick={e => {
+        if (e.target !== e.currentTarget) return
+        const beat = Math.max(0, snapBeat(beatAt(e.clientX), e.altKey))
+        edit(e, beat, pts.filter(p => p.beat <= beat).at(-1)?.bpm ?? project.bpm)
+      }}
       title={tr('Tempo track: double-click to add a tempo change, drag it to move it, right-click to set the BPM or delete it')}
-      style={{ position: 'absolute', inset: 0, background: 'rgba(16,185,129,0.05)' }}>
+      style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: 'rgba(16,185,129,0.05)' }}>
       <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible' }}>
         <polyline fill="none" stroke="#10b981" strokeWidth={2}
           points={pts.flatMap((p, i) => {
@@ -564,7 +580,7 @@ export function TempoLane({ beatWidth, popover }: { beatWidth: number; popover: 
           }).join(' ')} />
       </svg>
       {pts.map((p, i) => (
-        <div key={`${p.beat}-${i}`} onPointerDown={(e) => i > 0 && drag(e, p.beat)} onContextMenu={(e) => edit(e, p.beat, p.bpm, i === 0)} onDoubleClick={(e) => edit(e, p.beat, p.bpm, i === 0)}
+        <div key={`${p.beat}-${i}`} onPointerDown={(e) => i > 0 && drag(e, p.beat)} onContextMenu={(e) => edit(e, p.beat, p.bpm)} onDoubleClick={(e) => edit(e, p.beat, p.bpm)}
           style={{ position: 'absolute', left: p.beat * beatWidth - 4, top: yOf(p.bpm) - 4, cursor: i > 0 ? 'grab' : 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}>
           <span style={{ width: 8, height: 8, background: '#10b981', borderRadius: 2, display: 'inline-block' }} />
           <span style={{ fontSize: 10, color: '#6ee7b7', whiteSpace: 'nowrap' }}>{Math.round(p.bpm * 100) / 100}</span>
@@ -605,7 +621,7 @@ export function ReturnRow({ r }: { r: ReturnTrack }): React.ReactElement {
             <label title={tr('Reverb length')}>{tr('Decay')}
               <input type="range" min={0.3} max={8} step={0.1} value={r.decay ?? 2.2} style={{ width: 50 }} onChange={(e) => updateReturn(r.id, { decay: Number(e.target.value) })} />
               {(r.decay ?? 2.2).toFixed(1)}s</label>
-          ) : (
+          ) : r.effect === 'delay' ? (
             <>
               <select value={String(r.delayBeats ?? 0.75)} style={{ fontSize: 10 }} title={tr('Delay time in the song tempo')} onChange={(e) => { updateReturn(r.id, { delayBeats: Number(e.target.value) }); e.target.blur() }}>
                 {[['0.25', '1/16'], ['0.5', '1/8'], ['0.75', '1/8 dotted'], ['1', '1/4'], ['1.5', '1/4 dotted'], ['2', '1/2']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -613,12 +629,14 @@ export function ReturnRow({ r }: { r: ReturnTrack }): React.ReactElement {
               <label title={tr('Feedback: how many repeats')}>{tr('FB')}
                 <input type="range" min={0} max={0.9} step={0.01} value={r.feedback ?? 0.4} style={{ width: 40 }} onChange={(e) => updateReturn(r.id, { feedback: Number(e.target.value) })} /></label>
             </>
-          )}
+          ) : <MiniMeter id={r.id} />}
           <input type="range" min={0} max={1} step={0.01} value={r.volume} title={tr('Return volume')} style={{ width: 44, marginLeft: 'auto' }} onChange={(e) => updateReturn(r.id, { volume: Number(e.target.value) })} />
         </div>
       </div>
       <div style={{ flex: 1, borderBottom: '1px solid var(--border)', background: 'rgba(14,165,233,0.04)', display: 'flex', alignItems: 'center', paddingLeft: 10, fontSize: 10, color: 'var(--text-muted)' }}>
-        <span style={{ position: 'sticky', left: HEADER_WIDTH + 10 }}>{r.effect === 'reverb' ? tr('Reverb') : tr('Delay')}{tr(': send tracks here with the')} {r.name.split(' ')[0]} {tr('knob of each track')}</span>
+        <button className="btn btn-ghost" style={{ position: 'sticky', left: HEADER_WIDTH + 10 }} onClick={() => useUIStore.getState().setActiveView('mixer')}>
+          {tr('Audio FX')} · {r.fx?.length ?? 0}
+        </button>
       </div>
     </div>
   )

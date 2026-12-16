@@ -58,6 +58,17 @@ function signaturePoints(p: TimeProject): SignaturePoint[] {
   return [{ bar: 0, num, den }, ...extra]
 }
 
+export function beatAtBar(p: TimeProject, bar: number): number {
+  let beat = 0
+  const signatures = signaturePoints(p)
+  for (let i = 0; i < signatures.length && signatures[i].bar < bar; i++) {
+    const s = signatures[i]
+    const end = Math.min(bar, signatures[i + 1]?.bar ?? bar)
+    beat += (end - s.bar) * barBeats(s.num, s.den)
+  }
+  return beat
+}
+
 export interface Bar { index: number; beat: number; num: number; den: number; length: number }
 
 // every bar that starts before `untilBeat`

@@ -53,7 +53,7 @@ let noteClipboard: Note[] = []
 export function editPianoNotes(action: string): boolean {
   if (!['edit.copy', 'edit.cut', 'edit.duplicate', 'edit.paste', 'clip.delete'].includes(action)) return false
   const st = useProjectStore.getState()
-  const track = st.project.tracks.find(t => t.id === st.selectedTrackId && t.type !== 'audio' && t.type !== 'group')
+  const track = st.project.tracks.find(t => t.id === st.selectedTrackId && ['midi', 'instrument', 'vocal'].includes(t.type))
   if (!track) return true
   const clip = track.clips.find(c => c.id === st.selectedClipId && !c.audioFile) ?? track.clips.find(c => !c.audioFile)
   const notes = clip?.notes ?? []
@@ -102,7 +102,7 @@ interface Copied { trackId: string; audio: boolean; clip: Omit<Clip, 'id'>; rel:
 let clipboard: { items: Copied[]; length: number } | null = null
 
 const AUDIO_TRACKS: Track['type'][] = ['audio', 'vocal', 'instrument']
-const fits = (t: Track, audio: boolean): boolean => audio ? AUDIO_TRACKS.includes(t.type) : t.type !== 'audio' && t.type !== 'group'
+const fits = (t: Track, audio: boolean): boolean => audio ? AUDIO_TRACKS.includes(t.type) : ['midi', 'instrument', 'vocal'].includes(t.type)
 
 function snapshot(sel: Array<{ track: Track; clip: Clip }>): { items: Copied[]; length: number; start: number } {
   const start = Math.min(...sel.map((x) => x.clip.startTime))

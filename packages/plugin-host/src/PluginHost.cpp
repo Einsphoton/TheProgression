@@ -257,7 +257,6 @@ juce::var PluginHost::handle (std::shared_ptr<WsConnection>, const juce::var& ms
         p->setProperty ("instance", iid);
         p->setProperty ("name", inst->plugin->getName());
         p->setProperty ("latency", inst->plugin->getLatencySamples());
-        p->setProperty ("hasEditor", inst->plugin->hasEditor());
         p->setProperty ("isInstrument", desc.isInstrument);
         p->setProperty ("inputs", inst->plugin->getTotalNumInputChannels());
         p->setProperty ("outputs", inst->plugin->getTotalNumOutputChannels());

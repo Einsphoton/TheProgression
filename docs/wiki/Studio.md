@@ -28,8 +28,8 @@ One row, the functions in groups (on a narrow window it wraps):
 | **Punch in / Punch out** | recording starts / stops at the loop range |
 | **♩ (count-in)** | off, 1, 2 or 4 bars of clicks before recording |
 | **+ Marker** | a marker at the playhead |
-| **Tempo** | shows the tempo track (tempo changes during the song) |
-| **Zoom − + ⤢** | zoom out, zoom in (also Ctrl + mouse wheel), the whole song |
+| **Tempo / Time signature** | show the project-wide tempo and time signature tracks |
+| **Zoom ↕ − + ⤢** | set all track heights, zoom out or in horizontally, or fit the whole song |
 | **Master FX** | shows the effects on the master (built in or VST plugins, after all tracks); see [[Mixer]] |
 | **Export** | quick export of the whole song as WAV or MP3 |
 | **⋯** | **Channel** (the channel tab of the selected track: colour, volume, pan, mute/solo, the **instrument** of a MIDI track, effects, sends, group, automation, meter), **Sync all to … BPM** / **Sync N selected** (brings all audio, or the selected clips together, in time with the master BPM: [[Beat Matching and Sync]]), **Beat match…** (measures the selected audio clip and offers to sync it) |
@@ -54,10 +54,21 @@ Under the tracks (when no Piano Roll or Mixer panel is open below):
 - **Select several clips:** Ctrl+click or Shift+click, drag a frame, or **Ctrl+A**. A bar shows *N clips selected* with **Sync together**, **Consolidate**, **Loop selection**, **Group tracks** and **Clear selection**.
 - **Ctrl+C / Ctrl+X / Ctrl+V:** paste at the playhead; pressing again puts the next copy right behind. **Ctrl+D** duplicates right after the clip (loops line up without a gap).
 - **Split at the playhead:** Ctrl+E (Cubase Alt+X). **Delete:** Del (Ctrl+Z brings it back).
-- **Track height:** drag the lower edge of a track up or down; double-click the edge for the normal height.
-- **Rename a track:** double-click its name. **Reorder:** drag the `⋮⋮` grip. **Zoom:** Ctrl+mouse wheel.
+- **Track height:** drag the lower edge of a track up or down. The **↕** slider scales all track heights. On a trackpad, pinch over the track headers for vertical zoom or over the timeline for horizontal zoom. Option (Alt) + two-finger scroll also zooms vertically.
+- **Rename a track:** double-click its name. **Reorder:** drag the `⋮⋮` grip. **Quantize a selected MIDI clip:** press **Q**. The same shortcut can quantize several selected clips in one edit.
 - **On the clip** (audio): the white squares at the top corners set the fade in and out (drag inwards), the line across the clip is its volume (drag up or down); double-click resets.
 - **Clip tools** (selected audio clip; in the detail area, or above the tracks when it is folded away or a panel is open below): gain, fade in/out, **Song tempo** (the tempo the song itself was made at, not the project tempo; correct it only if the measurement is off), **SYNC**, **MASTER**.
+
+</details>
+
+<details>
+<summary><b>Arrangement tracks</b></summary>
+
+- Open **+ Track** to add **Folder**, **Chord track** or **Notes & lyrics**, or to show **Tempo track** and **Time signature track**.
+- **Folder:** drag a track header onto the folder and use the disclosure arrow to collapse or expand it. Use **Take out of folder** in the track menu to move a track out. Folders organize the arrangement independently of audio routing.
+- **Chord track:** right-click an empty spot and choose **Add chord…**. Set the root, quality, extension and bass note in **Chord Editor**, or type a symbol such as `F#m7` or `C/E`. **Audition chord** plays the voicing shown on the keyboard. Double-click a chord to edit it, or drag its right edge to set its duration.
+- **Notes & lyrics:** right-click an empty spot and choose **Add note…** or **Add lyrics…**. Enter an optional title and multiline text. Use **+** to add a card at the playhead. Drag the card to move it, drag its right edge to change its length, or double-click it to edit it.
+- **Tempo and time signature:** double-click in the corresponding lane to enter a change. Signature changes start on a bar boundary.
 
 </details>
 
