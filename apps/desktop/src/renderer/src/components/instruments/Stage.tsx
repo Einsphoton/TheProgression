@@ -9,6 +9,7 @@ import { nanoid } from 'nanoid'
 import { useProjectStore } from '../../stores/project.store'
 import { api } from '../../lib/api'
 import { beatToSec } from '../../audio/timemap'
+import { visibleClipNotes } from '../../audio/clipWindow'
 import { encodeWav } from '../../audio/wav'
 import { importAudioFiles } from '../timeline/Timeline'
 import { tr, trf } from '../../i18n/tr'
@@ -88,7 +89,7 @@ export async function aiRender(key: string, trackId: string, style: string, stre
   const project = st.project
   const track = project.tracks.find((t) => t.id === trackId)
   if (!track) return
-  const notes = track.clips.flatMap((c) => (c.notes ?? []).map((n) => ({ start: c.startTime + n.startTime, end: c.startTime + n.startTime + n.duration })))
+  const notes = track.clips.flatMap((c) => visibleClipNotes(c).map((n) => ({ start: c.startTime + n.startTime, end: c.startTime + n.startTime + n.duration })))
   if (!notes.length) return
   const from = Math.floor(Math.min(...notes.map((n) => n.start)) / 4) * 4
   const to = Math.ceil(Math.max(...notes.map((n) => n.end)) / 4) * 4

@@ -26,10 +26,10 @@ export const ACTIONS: ActionDef[] = [
 
   { id: 'edit.undo', label: 'Undo', group: 'Edit' },
   { id: 'edit.redo', label: 'Redo', group: 'Edit' },
-  { id: 'edit.copy', label: 'Copy the selected clips', group: 'Edit' },
-  { id: 'edit.cut', label: 'Cut the selected clips', group: 'Edit' },
+  { id: 'edit.copy', label: 'Copy the selection', group: 'Edit' },
+  { id: 'edit.cut', label: 'Cut the selection', group: 'Edit' },
   { id: 'edit.paste', label: 'Paste at the playhead (again: right behind it)', group: 'Edit' },
-  { id: 'edit.duplicate', label: 'Duplicate the selected clips right after them (or the track)', group: 'Edit' },
+  { id: 'edit.duplicate', label: 'Duplicate clips, cards or the selected track', group: 'Edit' },
   { id: 'file.new', label: 'New project', group: 'Edit' },
   { id: 'file.open', label: 'Open project', group: 'Edit' },
   { id: 'file.save', label: 'Save project', group: 'Edit' },

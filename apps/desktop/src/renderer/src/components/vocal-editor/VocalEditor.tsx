@@ -10,6 +10,7 @@ import { useProjectStore } from '../../stores/project.store'
 import { useUIStore } from '../../stores/ui.store'
 import { useMusicJob } from '../../stores/musicJob.store'
 import { beatToSec } from '../../audio/timemap'
+import { visibleClipNotes } from '../../audio/clipWindow'
 import { tr, trf } from '../../i18n/tr'
 import type { InsertFx, InsertType, Note, Track } from '../../types'
 import { insertDefaults } from '../../audio/fx'
@@ -71,7 +72,7 @@ interface SungNote { trackId: string; clipId: string; note: Note; beat: number }
 /** the notes of a MIDI track in time order, with their position in the song (beats) */
 function melodyOf(t: Track | undefined): SungNote[] {
   if (!t) return []
-  return t.clips.flatMap((c) => (c.notes ?? []).filter((n) => n.startTime < c.duration).map((n) => ({ trackId: t.id, clipId: c.id, note: n, beat: c.startTime + n.startTime })))
+  return t.clips.flatMap((c) => visibleClipNotes(c).map((n) => ({ trackId: t.id, clipId: c.id, note: n, beat: c.startTime + n.startTime })))
     .sort((a, b) => a.beat - b.beat || b.note.pitch - a.note.pitch)
 }
 

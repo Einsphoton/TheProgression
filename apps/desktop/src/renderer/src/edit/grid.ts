@@ -20,6 +20,24 @@ export const GRID_OPTIONS: GridOption[] = [
 
 export const gridOf = (id: string): GridOption => GRID_OPTIONS.find((g) => g.id === id) ?? GRID_OPTIONS[6]
 
+export const MIN_GRID_LINE_PX = 8
+
+export function gridLineStride(spacing: number, minimum = MIN_GRID_LINE_PX): number {
+  return 2 ** Math.max(0, Math.ceil(Math.log2(minimum / spacing)))
+}
+
+/** Coarsen the visible grid by keeping a subset of the configured snap positions. */
+export function visibleGridStep(id: string, pxPerBeat: number): number {
+  const grid = gridOf(id)
+  let step = grid.beats
+  if (!step) return 0
+  if (grid.id.endsWith('T')) {
+    // Sixteenth triplets thin to eighth triplets, then to whole beats.
+    while (step < 1 && step * pxPerBeat < MIN_GRID_LINE_PX) step *= step < 1 / 3 ? 2 : 3
+  }
+  return step * gridLineStride(step * pxPerBeat)
+}
+
 /** The current step in beats, or 0 when snapping is switched off. */
 export function snapStep(): number {
   const { grid, snap } = useUIStore.getState()

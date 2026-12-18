@@ -16,11 +16,14 @@ import { minLength, snapBeat, snapDrag } from '../../edit/grid'
 import { runAction } from '../../shortcuts/handlers'
 import { quantizeSelection } from '../../edit/quantize'
 import { GridControls, SnapButton } from '../../edit/GridControls'
+import { TimeGrid } from '../../edit/TimeGrid'
+import { CountInSelect } from '../common/CountInSelect'
 import { EXPORT_EVENT } from '../layout/FileMenu'
-import { beatOfSrc, srcOfBeat, validMarkers } from '../../audio/warp'
+import { validMarkers } from '../../audio/warp'
+import { audioClipMapping, trimClipStart, visibleClipNotes } from '../../audio/clipWindow'
 import { barAt, bars, beatAtBar, hasTempoChanges } from '../../audio/timemap'
 import { Ruler, SignatureLane } from './Ruler'
-import { ArrangementLane, RegionEditor, folderSummary, updateArrangementRegion, type RegionEdit } from './ArrangementLanes'
+import { ArrangementLane, RegionEditor, folderSummary, type RegionDragPreview, type RegionEdit } from './ArrangementLanes'
 import { useEditorZoom, ZoomSlider } from '../../edit/editorZoom'
 import { Popover, type PopoverSpec } from './Popover'
 import { openPlugin, AutomationHeader, AutomationLane, FxHeader, FxLane, MasterFxBar, MiniMeter, ReturnRow, TakeHeader, TempoLane } from './StudioLanes'
@@ -37,8 +40,9 @@ import {
   AUTO_HEIGHT, BEAT_WIDTH, buildRows, TRACK_HEIGHT, groupBigHeight, GROUP_MAX_HEIGHT, HANDLE, HEADER_WIDTH, RULER_HEIGHT, rowHeight, rowTops, TAKE_HEIGHT, TEMPO_HEIGHT, SIGNATURE_HEIGHT, TRACK_MAX_HEIGHT, TRACK_MIN_HEIGHT, trackHeight, trackPointer, openLanes, toggleAutomationLanes, visualParent, type Row
 } from './studioLayout'
 import {
-  addCycleMarkerFromLoop, addMarkerAtPlayhead, addWarpMarker, beatsLeft, copyRegionsForDrag, duplicateTrack, consolidate, crossfade, groupSelectedTracks, loopToSelection, spbSrcOf, splitIntoStems, convertRegion, togglePunch, toggleLoop
+  addCycleMarkerFromLoop, addMarkerAtPlayhead, addWarpMarker, beatsLeft, canPasteArrangementRegions, copyRegionsForDrag, copySelection, deleteSelection, duplicateTrack, consolidate, crossfade, groupSelectedTracks, loopToSelection, pasteClipboard, splitIntoStems, convertRegion, togglePunch, toggleLoop
 } from './studioOps'
+import { markStep } from '../../shortcuts/history'
 
 
 // colours to choose for a track (right-click on the track header, or the colour strip at its left)
@@ -129,7 +133,7 @@ export async function exportMidiClip(trackId: string, clipId: string): Promise<s
   if (!track || !clip?.notes) return tr('Choose a MIDI clip first.')
   const file = await window.api.exporter.saveDialog(`${(clip.name || track.name).replace(/[\\/:*?"<>|]/g, '_')}.mid`, 'mid')
   if (!file) return null
-  await window.api.exporter.write(file, writeMidi([{ name: track.name, notes: clip.notes.filter((n) => n.startTime < clip.duration), channel: 0 }], p.bpm))
+  await window.api.exporter.write(file, writeMidi([{ name: track.name, notes: visibleClipNotes(clip), channel: 0 }], p.bpm))
   return trf('Saved: {file}', { file })
 }
 
@@ -157,8 +161,9 @@ const Waveform = React.memo(function Waveform({ clip, color, height, width, warp
   const [span, setSpan] = useState<[number, number]>([0, width])
   const project = useProjectStore((s) => s.project)
   const path = clip.audioFile
-  const spb = spbSrcOf(clip, project)
-  const startFileBeat = beatOfSrc(clip.warpMarkers, clip.offset ?? 0, spb)
+  const mapping = useMemo(() => audioClipMapping(clip, project), [
+    clip.startTime, clip.offset, clip.warpBpm, clip.warpMarkers, clip.warpTempoOffset, project.bpm, project.tempoMap
+  ])
 
   useLayoutEffect(() => {
     const canvas = ref.current
@@ -186,12 +191,12 @@ const Waveform = React.memo(function Waveform({ clip, color, height, width, warp
     g.fillStyle = color
     const mid = h / 2
     const beatsPerPx = clip.duration / Math.max(1e-6, width)
-    const b0 = startFileBeat + a * beatsPerPx
+    const b0 = a * beatsPerPx
     const perPx = ((b - a) * beatsPerPx) / w
     const gain = clip.gain ?? 1
     for (let x = 0; x < w; x++) {
-      const t0 = srcOfBeat(clip.warpMarkers, b0 + x * perPx, spb)
-      const t1 = srcOfBeat(clip.warpMarkers, b0 + (x + 1) * perPx, spb)
+      const t0 = mapping.sourceAt(b0 + x * perPx)
+      const t1 = mapping.sourceAt(b0 + (x + 1) * perPx)
       const [lo, hi] = minMax(buf, t0, t1)
       const top = Math.max(0, mid - Math.min(1, hi * gain) * mid * 0.95)
       const bot = Math.min(h, mid - Math.max(-1, lo * gain) * mid * 0.95)
@@ -201,19 +206,18 @@ const Waveform = React.memo(function Waveform({ clip, color, height, width, warp
     if (clip.warpBpm && clip.gridFirst !== undefined && !clip.warpMarkers?.length) {
       const secPerBeat = 60 / clip.warpBpm
       const off = clip.offset ?? 0
-      const spanSec = clip.duration * secPerBeat
       const k0 = Math.max(0, Math.ceil((off - clip.gridFirst) / secPerBeat - 1e-6))
       for (let k = k0; ; k++) {
-        const t = clip.gridFirst + k * secPerBeat - off
-        if (t > spanSec + 1e-6) break
-        const x = Math.round(((t / spanSec) * width - a) * (w / Math.max(1, b - a)))
+        const beat = mapping.localAt(clip.gridFirst + k * secPerBeat)
+        if (beat > clip.duration + 1e-6) break
+        const x = Math.round((beat / beatsPerPx - a) * (w / Math.max(1, b - a)))
         if (x < 0) continue
         if (x > w) break
         g.fillStyle = k % 4 === 0 ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.22)'
         g.fillRect(x, 0, 1, k % 4 === 0 ? h : Math.round(h * 0.45))
       }
     }
-  }, [path, clip.offset, clip.duration, clip.warpBpm, clip.gridFirst, clip.warpMarkers, clip.gain, width, height, color, version, spb, startFileBeat, view, clip.startTime])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [path, clip.offset, clip.duration, clip.warpBpm, clip.gridFirst, clip.warpMarkers, clip.gain, width, height, color, version, mapping, view, clip.startTime])
 
   if (!path || !bufferOf(path)) return null
   const markers = clip.warpMarkers ?? []
@@ -222,7 +226,8 @@ const Waveform = React.memo(function Waveform({ clip, color, height, width, warp
     <>
       <canvas ref={ref} style={{ position: 'absolute', left: span[0], top: 0, width: Math.max(1, span[1] - span[0]), height: '100%', opacity: 0.9, pointerEvents: 'none' }} />
       {(warpEdit || markers.length > 0) && markers.map((m, i) => {
-        const x = (m.beat - startFileBeat) * pxPerBeat
+        const local = mapping.localAt(m.src)
+        const x = local * pxPerBeat
         if (x < -2 || x > width + 2) return null
         return (
           <div key={i}
@@ -234,7 +239,7 @@ const Waveform = React.memo(function Waveform({ clip, color, height, width, warp
               trackPointer((ev) => {
                 const dBeat = (ev.clientX - x0) / pxPerBeat
                 const free = ev.altKey
-                const target = snapBeat(clip.startTime + m.beat - startFileBeat + dBeat, free) - clip.startTime + startFileBeat
+                const target = mapping.fileBeatAt(snapBeat(clip.startTime + local + dBeat, free) - clip.startTime)
                 const next = markers.map((mm, k) => (k === i ? { ...mm, beat: target } : mm))
                 if (validMarkers(next)) useProjectStore.getState().updateClip(trackId, clip.id, { warpMarkers: next })
               })
@@ -261,6 +266,7 @@ export function Timeline(): React.ReactElement {
   const { updateTrack, removeTrack, selectTrack, selectClip, selectClips, toggleClipSelection, updateClip, moveClip, addClip, promoteTake, updateProject } = useProjectStore.getState()
   const zoom = useUIStore((s) => s.zoom)
   const trackZoom = useUIStore(s => s.trackZoom)
+  const verticalPinch = useUIStore(s => s.studioVerticalPinch)
   const tool = useUIStore((s) => s.tool)
   const setTool = useUIStore((s) => s.setTool)
   // Esc puts the scissors away
@@ -276,6 +282,7 @@ export function Timeline(): React.ReactElement {
   const isRecording = useAudioStore((s) => s.isRecording)
   const scrollRef = useRef<HTMLDivElement>(null)
   const lanesRef = useRef<HTMLDivElement>(null)
+  const [arrangementDrag, setArrangementDrag] = useState<RegionDragPreview | null>(null)
   const [cutRange, setCutRange] = useState<{ a: number; b: number; top: number; bottom: number } | null>(null)   // the scissors' range while dragging
   const [cutOut, setCutOut] = useState<string[] | null>(null)                                                    // the clips just cut out (Delete / Keep)
   // the visible screen span of the lanes, for the waveforms (updated on scroll, zoom and resize, once per frame)
@@ -346,12 +353,9 @@ export function Timeline(): React.ReactElement {
     const beats = Math.max(16, Math.ceil(Math.max(arrangementEnd, tempoEnd, beatAtBar(project, lastSignatureBar))) + 16)
     return Math.max(0.01, Math.min(1, w / (beats * BEAT_WIDTH)))
   }
-  // Only one background layer per signature change, even in a long song.
-  const meterGrid = useMemo(() => {
-    const measures = bars(project, totalBeats)
-    return measures.filter((bar, i) => !i || bar.den !== measures[i-1].den || bar.num !== measures[i-1].num)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project.timeSignature, project.signatures, totalBeats])
+  const { timeSignature, signatures, bpm: projectBpm } = project
+  const measures = useMemo(() => bars({ timeSignature, signatures, bpm: projectBpm }, totalBeats),
+    [timeSignature, signatures, projectBpm, totalBeats])
   const minZoom = Math.min(0.25, fitZoom())
   // free = Alt held, or Snap is off; zoomed in the grid is magnetic (edit/grid.ts snapDrag): fine moves between lines
   const snap = (b: number, free: boolean): number => snapDrag(b, free, beatWidth)
@@ -376,7 +380,7 @@ export function Timeline(): React.ReactElement {
     const scaled = rowTops(rows, next)
     if (i < 0) return el.scrollTop + scaled[rows.length] - tops[rows.length]
     return scaled[i] + (pos - tops[i]) * (scaled[i + 1] - scaled[i]) / (tops[i + 1] - tops[i]) - at
-  }, HEADER_WIDTH, lanesTop)
+  }, HEADER_WIDTH, lanesTop, verticalPinch)
   useLayoutEffect(() => {
     const el = scrollRef.current
     const row = el?.querySelector<HTMLElement>('.track-header.chosen')
@@ -407,6 +411,7 @@ export function Timeline(): React.ReactElement {
       const d = drag.current
       if (!d) return
       if (!d.moved && Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) < 3) return
+      if (!d.moved && (d.kind === 'trimL' || d.kind === 'trimR')) markStep()
       if (d.copy && !d.moved) {
         const ids = copyRegionsForDrag(d.group ? [...d.group.keys()] : [d.clipId])
         const id = ids.get(d.clipId)
@@ -449,22 +454,11 @@ export function Timeline(): React.ReactElement {
         const g = Math.max(0, Math.min(2, (o.gain ?? 1) + ((d.startY - e.clientY) / Math.max(20, d.h ?? 60)) * 2))
         updateClip(d.trackId, d.clipId, { gain: Math.abs(g - 1) < 0.02 ? 1 : g })
       } else if (d.kind === 'trimR') {
-        let dur = Math.max(minLength(), snap(o.startTime + o.duration + dBeats, free) - o.startTime)
-        if (o.audioFile) dur = Math.min(dur, beatsLeft(o, p))
+        let dur = Math.max(Math.min(o.duration, minLength()), snap(o.startTime + o.duration + dBeats, free) - o.startTime)
+        if (o.audioFile) dur = Math.min(dur, Math.max(o.duration, beatsLeft(o, p)))
         updateClip(d.trackId, d.clipId, { duration: dur })
       } else {
-        const end = o.startTime + o.duration
-        let start = Math.min(end - minLength(), Math.max(0, snap(o.startTime + dBeats, free)))
-        let offset = o.offset
-        if (o.audioFile) {
-          const spb = spbSrcOf(o, p)
-          const fb0 = beatOfSrc(o.warpMarkers, o.offset ?? 0, spb)
-          const fb0File = beatOfSrc(o.warpMarkers, 0, spb)
-          let fb = fb0 + (start - o.startTime)
-          if (fb < fb0File) { fb = fb0File; start = o.startTime - (fb0 - fb0File) }
-          offset = Math.max(0, srcOfBeat(o.warpMarkers, fb, spb))
-        }
-        updateClip(d.trackId, d.clipId, { startTime: start, duration: end - start, offset })
+        updateClip(d.trackId, d.clipId, trimClipStart(o, snap(o.startTime + dBeats, free), p, minLength()))
       }
     }
     const onUp = (): void => {
@@ -500,7 +494,8 @@ export function Timeline(): React.ReactElement {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
     const x = e.clientX - rect.left
     // warp editing: a double-click on the waveform sets a marker (handled on the clip)
-    const kind: ClipDrag['kind'] = x < HANDLE ? 'trimL' : x > width - HANDLE ? 'trimR' : 'move'
+    const edge = Math.min(HANDLE, width / 3)
+    const kind: ClipDrag['kind'] = x < edge ? 'trimL' : x > width - edge ? 'trimR' : 'move'
     const group = keepGroup && kind === 'move'
       ? new Map(project.tracks.flatMap((t) => t.clips.filter((c) => selected.has(c.id)).map((c) => [c.id, c.startTime] as [string, number])))
       : undefined
@@ -512,8 +507,7 @@ export function Timeline(): React.ReactElement {
     if (clip.audioFile && warpClip === clip.id) {
       const x = e.clientX - (e.currentTarget as HTMLElement).getBoundingClientRect().left
       const local = (x / width) * clip.duration
-      const spb = spbSrcOf(clip, project)
-      addWarpMarker(track.id, clip, srcOfBeat(clip.warpMarkers, beatOfSrc(clip.warpMarkers, clip.offset ?? 0, spb) + local, spb))
+      addWarpMarker(track.id, clip, audioClipMapping(clip, project).sourceAt(local))
       return
     }
     if (clip.audioFile) return
@@ -724,7 +718,12 @@ export function Timeline(): React.ReactElement {
 
   const arrangementMenu = (e: React.MouseEvent, track: Track, region?: ArrangementRegion): void => {
     e.preventDefault(); e.stopPropagation()
-    selectTrack(track.id); selectClip(null)
+    const st = useProjectStore.getState()
+    const selection = st.arrangementSelection
+    const selected = selection?.kind === 'regions' ? selection.regions : []
+    const regions = region && selected.some(item => item.trackId === track.id && item.id === region.id)
+      ? selected : region ? [{ trackId: track.id, id: region.id }] : []
+    st.selectArrangement(regions.length ? { kind: 'regions', regions } : null, track.id)
     setMenu({ x: e.clientX, y: e.clientY, kind: 'arrangement', trackId: track.id, clipId: region?.id,
       beat: region?.beat ?? Math.max(0, snap(beatAt(e.clientX), e.altKey)) })
   }
@@ -732,17 +731,21 @@ export function Timeline(): React.ReactElement {
   const arrangementOptions = (track: Track, target: { beat?: number; clipId?: string }): Array<{ label: string; run: () => void; danger?: boolean }> => {
     const edit = { trackId: track.id, beat: target.beat ?? 0, id: target.clipId }
     if (target.clipId) {
-      const id = target.clipId
       return [
         { label: track.type === 'chord' ? 'Open Chord Editor…' : 'Edit card…', run: () => setRegionEdit(edit) },
-        { label: 'Delete', danger: true, run: () => updateArrangementRegion(track.id, id, null) }
+        { label: 'Copy', run: () => { copySelection() } },
+        { label: 'Delete', danger: true, run: () => { markStep(); deleteSelection() } }
       ]
     }
-    if (track.type === 'chord') return [{ label: 'Add chord…', run: () => setRegionEdit(edit) }]
-    return [
+    const actions = track.type === 'chord' ? [{ label: 'Add chord…', run: () => setRegionEdit(edit) }] : [
       { label: 'Add note…', run: () => setRegionEdit(edit) },
       { label: 'Add lyrics…', run: () => setRegionEdit({ ...edit, lyrics: true }) }
     ]
+    if (canPasteArrangementRegions(track.type)) actions.push({
+      label: 'Paste here',
+      run: () => { markStep(); const message = pasteClipboard(edit.beat, track.id); if (message) setMessage(tr(message)) }
+    })
+    return actions
   }
 
   // ── one row: header on the left, lane on the right ──
@@ -807,7 +810,9 @@ export function Timeline(): React.ReactElement {
         </div>
         {folder && h >= 46 && <span className="folder-track-count">{folderSummary(kids.length)}</span>}
       </>
-      lane = folder ? <div className="folder-lane" /> : <ArrangementLane track={track} beatWidth={beatWidth} edit={setRegionEdit} menu={(e, region) => arrangementMenu(e, track, region)} />
+      lane = folder ? <div className="folder-lane" /> : <ArrangementLane track={track} beatWidth={beatWidth} edit={setRegionEdit}
+        menu={(e, region) => arrangementMenu(e, track, region)} preview={arrangementDrag} setPreview={setArrangementDrag}
+        trackAt={y => { const row = rowAt(y); return row?.kind === 'track' ? row.track : undefined }} />
     } else {
       const isGroup = track.type === 'group'
       header = (
@@ -982,8 +987,8 @@ export function Timeline(): React.ReactElement {
               <span className={missing ? undefined : 'clip-title'} style={{ position: 'relative', display: 'block', lineHeight: `${CLIP_BAR}px`, fontSize: 10.5, color: missing ? 'var(--red)' : '#0b0f14', fontWeight: 700, padding: clip.audioFile && !missing ? '0 8px 0 14px' : '0 6px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none' }}>
                 {missing ? `Missing: ${clip.name ?? clip.audioFile}` : `${clip.name ?? (clip.notes ? `${clip.notes.length} notes` : 'Clip')}${clip.warpBpm ? ` · synced from ${Math.round(clip.warpBpm)} BPM` : ''}${clip.warpMarkers?.length ? ` · ${clip.warpMarkers.length} warp markers` : ''}`}
               </span>
-              <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: HANDLE, cursor: 'ew-resize' }} />
-              <div style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: HANDLE, cursor: 'ew-resize' }} />
+              <div title={tr('Trim clip start')} style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: Math.min(HANDLE, width / 3), cursor: 'ew-resize' }} />
+              <div title={tr('Trim clip end')} style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: Math.min(HANDLE, width / 3), cursor: 'ew-resize' }} />
               {clip.audioFile && !missing && width >= 40 && th >= 40 && <ClipHandles clip={clip} width={width} height={th - 14} beatWidth={beatWidth} bpm={bpm}
                 onGrab={(e, kind) => { e.stopPropagation(); if (e.button !== 0) return; selectTrack(track.id); selectClip(clip.id)
                   drag.current = { kind, trackId: track.id, clipId: clip.id, startX: e.clientX, startY: e.clientY, orig: { ...clip }, moved: false, h: th - 14 } }}
@@ -1033,12 +1038,7 @@ export function Timeline(): React.ReactElement {
           <SnapButton />
         </ToolGroup>
         <ToolGroup><GridControls noSnap /></ToolGroup>
-        <ToolGroup>
-          <select value={String(project.countIn ?? 0)} style={{ ...tb, padding: '2px 4px' }} title={tr('Count-in: bars of clicks before recording starts')}
-            onChange={(e) => { useProjectStore.getState().updateProject({ countIn: Number(e.target.value) }); e.target.blur() }}>
-            <option value="0">♩ {tr('off')}</option><option value="1">♩ {tr('1 bar')}</option><option value="2">♩ {tr('2 bars')}</option><option value="4">♩ {tr('4 bars')}</option>
-          </select>
-        </ToolGroup>
+        <ToolGroup><CountInSelect /></ToolGroup>
         <ToolGroup>
           {toolbarBtn('+ Marker', 'Add a marker at the playhead (Cubase: Insert). Right-click the ruler for time signatures.', addMarkerAtPlayhead)}
           {toolbarBtn('Tempo', 'Show / hide the tempo track (tempo changes during the song)', () => updateProject({ showTempoTrack: !showTempo }), showTempo)}
@@ -1047,6 +1047,11 @@ export function Timeline(): React.ReactElement {
         <span style={{ flex: 1 }} />
         <ToolGroup label={tr('Zoom')}>
           <ZoomSlider axis="y" label="All track heights" value={trackZoom} min={0.5} max={3} set={value => zoomAt('y', value / trackZoom)} />
+          <button type="button" className={`btn ${verticalPinch ? 'btn-primary' : 'btn-ghost'}`} style={tb} aria-pressed={verticalPinch}
+            title={tr('Pinch over the Studio to zoom track heights. Shift + pinch and Option + two-finger scroll also zoom vertically.')}
+            onClick={() => useUIStore.setState({ studioVerticalPinch: !verticalPinch })}>
+            {tr('Vertical pinch')}
+          </button>
           <button className="btn btn-ghost" style={{ ...tb, padding: '2px 7px' }} title={tr('Zoom out (Ctrl + wheel)')} onClick={() => setZoom(Math.max(minZoom, +(zoom * 0.8).toFixed(4)))}>−</button>
           <button className="btn btn-ghost" style={{ ...tb, padding: '2px 7px' }} title={tr('Zoom in (Ctrl + wheel)')} onClick={() => setZoom(Math.min(MAX_ZOOM, +(zoom * 1.25).toFixed(4)))}>+</button>
           <button className="btn btn-ghost" style={{ ...tb, padding: '2px 7px' }} title={tr('Show the whole song (and a few bars after its end)')} onClick={() => { setZoom(fitZoom()); if (scrollRef.current) scrollRef.current.scrollLeft = 0 }}>⤢</button>
@@ -1115,10 +1120,9 @@ export function Timeline(): React.ReactElement {
         </div>}
         <div className="tracks-scroll" ref={scrollRef} style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
           <div className="track-grid" style={{ '--beat': `${beatWidth}px`, '--header': `${HEADER_WIDTH}px`, width: HEADER_WIDTH + totalBeats * beatWidth, minHeight: '100%', position: 'relative' } as React.CSSProperties}>
-            {meterGrid.map((m, i) => <div key={m.index} className="meter-grid" style={{
-              left: HEADER_WIDTH + m.beat * beatWidth, width: ((meterGrid[i+1]?.beat ?? totalBeats) - m.beat) * beatWidth,
-              '--measure': `${m.length * beatWidth}px`, '--pulse': `${4 / m.den * beatWidth}px`
-            } as React.CSSProperties} />)}
+            <div style={{ position: 'absolute', inset: `0 0 0 ${HEADER_WIDTH}px`, pointerEvents: 'none' }}>
+              <TimeGrid measures={measures} length={totalBeats} beatWidth={beatWidth} variant="arrangement" />
+            </div>
             {/* ruler */}
             <div style={{ display: 'flex', height: RULER_HEIGHT, position: 'sticky', top: 0, zIndex: 5, background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border)' }}>
               <div style={{ width: HEADER_WIDTH, flexShrink: 0, position: 'sticky', left: 0, zIndex: 6, background: 'var(--bg-secondary)', borderRight: '1px solid var(--border)', fontSize: 10, color: 'var(--text-muted)', padding: '3px 8px', boxSizing: 'border-box', lineHeight: 1.6 }}>
@@ -1127,10 +1131,10 @@ export function Timeline(): React.ReactElement {
                   <button onClick={() => newTracks()} aria-label={tr('New Tracks')}><Icon name="plus" size={18}/></button>
                 </div>
               </div>
-              <Ruler beatWidth={beatWidth} totalBeats={totalBeats} popover={setPopover} />
+              <Ruler measures={measures} beatWidth={beatWidth} totalBeats={totalBeats} popover={setPopover} />
             </div>
             {showTempo && (
-              <div style={{ display: 'flex', height: TEMPO_HEIGHT, position: 'sticky', top: RULER_HEIGHT, zIndex: 5, background: 'var(--bg-primary)', borderBottom: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', height: TEMPO_HEIGHT, position: 'sticky', top: RULER_HEIGHT, zIndex: 8, background: 'var(--bg-primary)', borderBottom: '1px solid var(--border)' }}>
                 <div style={{ width: HEADER_WIDTH, flexShrink: 0, position: 'sticky', left: 0, zIndex: 6, background: 'var(--bg-secondary)', borderRight: '1px solid var(--border)', borderLeft: '3px solid #10b981', fontSize: 11, color: 'var(--text-secondary)', padding: '4px 8px', boxSizing: 'border-box' }}>
                   <b>{tr('Tempo track')}</b><div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{tr('double-click: tempo change')}</div>
                 </div>
@@ -1443,7 +1447,7 @@ function ClipInspector({ trackId, clip, bpm, warpEdit, onWarpEdit }: { trackId: 
 
 // a tiny picture of the notes inside a MIDI clip
 function MiniNotes({ clip, color, height }: { clip: Clip; color: string; height: number }): React.ReactElement | null {
-  const notes = clip.notes ?? []
+  const notes = visibleClipNotes(clip)
   if (!notes.length) return null
   const lo = Math.min(...notes.map((n) => n.pitch))
   const hi = Math.max(...notes.map((n) => n.pitch))

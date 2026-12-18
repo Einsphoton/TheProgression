@@ -10,6 +10,7 @@ import { useProjectStore } from '../../stores/project.store'
 import { useUIStore } from '../../stores/ui.store'
 import { api, type AiInstrument, type InstrumentJob, type MusicJob } from '../../lib/api'
 import { beatToSec } from '../../audio/timemap'
+import { visibleClipNotes } from '../../audio/clipWindow'
 import { encodeWav } from '../../audio/wav'
 import { putBuffer, renderMidiGuide } from '../../audio/engine'
 import { SoundPackCard } from '../common/SoundPackCard'
@@ -35,8 +36,8 @@ const isDrums = (t: Track): boolean => isDrumSound(t.sound) || /drum|beat|perc/i
 
 /** the notes of a track in absolute beats */
 function notesOf(t: Track): Array<{ pitch: number; start: number; duration: number; velocity: number }> {
-  return t.clips.flatMap((c) => (c.audioFile ? [] : (c.notes ?? []).filter((n) => n.startTime < c.duration).map((n) => ({
-    pitch: n.pitch, start: c.startTime + n.startTime, duration: Math.min(n.duration, c.duration - n.startTime), velocity: n.velocity,
+  return t.clips.flatMap((c) => (c.audioFile ? [] : visibleClipNotes(c).map((n) => ({
+    pitch: n.pitch, start: c.startTime + n.startTime, duration: n.duration, velocity: n.velocity,
   }))))
 }
 

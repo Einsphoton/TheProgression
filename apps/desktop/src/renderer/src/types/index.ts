@@ -16,6 +16,8 @@ export interface ArrangementRegion {
   lyrics?: boolean
 }
 
+export interface ArrangementRegionRef { trackId: string; id: string }
+
 export interface Note {
   id: string
   pitch: number       // MIDI note 0-127
@@ -125,7 +127,7 @@ export interface Clip {
   id: string
   startTime: number   // in beats
   duration: number    // in beats
-  notes?: Note[]
+  notes?: Note[]       // starts are relative to the visible left edge and can be negative after trimming
   audioFile?: string
   offset?: number     // audio clips: seconds skipped at the start of the file (left trim)
   gain?: number       // audio clips: 0..2, default 1
@@ -133,6 +135,7 @@ export interface Clip {
   fadeOut?: number    // audio clips: fade-out length in beats
   gridFirst?: number  // beat grid: time of the first beat in the FILE (seconds); with warpBpm it gives every beat of the clip
   warpBpm?: number    // synced samples: the tempo the file was made at; it is stretched to the project tempo
+  warpTempoOffset?: number   // relative beat used to choose playback tempo when the left edge is trimmed
   tempoManual?: boolean       // warpBpm was corrected by hand: SYNC keeps it instead of measuring again
   warpMarkers?: WarpMarker[]   // timing of the audio bent by hand (Ableton warp markers)
   name?: string

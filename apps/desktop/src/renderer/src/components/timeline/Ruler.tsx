@@ -1,20 +1,25 @@
 // The ruler on top of the Studio: markers (Ableton locators / Cubase marker track with cycle markers),
 // the loop brace (Ableton) / cycle range between the left and right locator (Cubase), and the bar numbers
 // with time-signature changes.
-import React, { useRef } from 'react'
+import React, { useRef, useState } from 'react'
 import { useProjectStore } from '../../stores/project.store'
 import { useAudioStore } from '../../stores/audio.store'
 import { seek } from '../../audio/engine'
-import { barAt, bars, beatToSec } from '../../audio/timemap'
+import { barAt, bars, beatAtBar, beatToSec, type Bar } from '../../audio/timemap'
 import { mmss, RULER_TIME_MIN_PX } from '../../audio/transport'
-import { snapBeat } from '../../edit/grid'
+import { gridLineStride, snapBeat } from '../../edit/grid'
+import { TimeGrid } from '../../edit/TimeGrid'
 import { LOOP_H, MARKER_H, NUM_H, trackPointer } from './studioLayout'
 import type { PopoverSpec } from './Popover'
 import { tr, trf } from '../../i18n/tr'
+import { markStep } from '../../shortcuts/history'
+import { placeTimelinePoint } from './arrangementOps'
 
 const EDGE = 6
 
-export function Ruler({ beatWidth, totalBeats, popover }: { beatWidth: number; totalBeats: number; popover: (p: PopoverSpec) => void }): React.ReactElement {
+export function Ruler({ measures, beatWidth, totalBeats, popover }: {
+  measures: Bar[]; beatWidth: number; totalBeats: number; popover: (p: PopoverSpec) => void
+}): React.ReactElement {
   const project = useProjectStore((s) => s.project)
   const { setLoop, addMarker, updateMarker, removeMarker } = useProjectStore.getState()
   const ref = useRef<HTMLDivElement>(null)
@@ -99,7 +104,6 @@ export function Ruler({ beatWidth, totalBeats, popover }: { beatWidth: number; t
     openSignature(e, beatAt(e.clientX), popover)
   }
 
-  const barList = bars(project, totalBeats)
   let prevSig = ''
   return (
     <div ref={ref} style={{ position: 'relative', flex: 1, height: '100%' }}>
@@ -143,14 +147,16 @@ export function Ruler({ beatWidth, totalBeats, popover }: { beatWidth: number; t
       <div onPointerDown={scrub} onContextMenu={editSignature}
         title={tr('Click or drag: move the playhead (Alt: off the grid). Right-click: change the time signature from this bar on. The small grey numbers are the time (minutes:seconds)')}
         style={{ position: 'absolute', left: 0, right: 0, top: MARKER_H + LOOP_H, height: NUM_H, cursor: 'text' }}>
-        {barList.map((b) => {
+        <TimeGrid measures={measures} length={totalBeats} beatWidth={beatWidth} variant="ruler" />
+        {measures.map((b) => {
           const sig = `${b.num}/${b.den}`
           const show = sig !== prevSig
           prevSig = sig
           // zoomed far out, only every 2nd, 4th, 8th … bar gets its number, so the numbers do not run into each other
-          const every = Math.pow(2, Math.max(0, Math.ceil(Math.log2(24 / Math.max(1, b.num * beatWidth)))))
+          const every = gridLineStride(b.length * beatWidth, 24)
+          if (b.index % every !== 0 && !show) return null
           return (
-            <div key={b.index} style={{ position: 'absolute', left: b.beat * beatWidth, top: 0, height: '100%', display: 'flex', alignItems: 'center', paddingLeft: 4, borderLeft: b.index % every === 0 ? '1px solid var(--border)' : 'none', pointerEvents: 'none' }}>
+            <div key={b.index} style={{ position: 'absolute', left: b.beat * beatWidth, top: 0, height: '100%', display: 'flex', alignItems: 'center', paddingLeft: 4, pointerEvents: 'none' }}>
               {b.index % every === 0 && <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{b.index + 1}</span>}
               {b.index % every === 0 && b.length * beatWidth * every >= RULER_TIME_MIN_PX && (
                 <span style={{ fontSize: 9, color: 'var(--text-muted)', opacity: 0.7, marginLeft: 5 }}>{mmss(beatToSec(project, b.beat))}</span>
@@ -190,6 +196,10 @@ export function SignatureLane({ beatWidth, totalBeats, popover }: {
   popover: (p: PopoverSpec) => void
 }): React.ReactElement {
   const project = useProjectStore(s => s.project)
+  const selection = useProjectStore(s => s.arrangementSelection)
+  const [preview, setPreview] = useState<{ point: Bar; bar: number } | null>(null)
+  const ref = useRef<HTMLDivElement>(null)
+  const beatAt = (x: number): number => Math.max(0, (x - (ref.current?.getBoundingClientRect().left ?? 0)) / beatWidth)
   const changes = new Set(project.signatures?.map(s => s.bar))
   const points = bars(project, totalBeats).filter(b => b.index === 0 || changes.has(b.index))
   const edit = (e: React.MouseEvent<HTMLDivElement>): void => {
@@ -198,13 +208,50 @@ export function SignatureLane({ beatWidth, totalBeats, popover }: {
     const beat = Math.max(0, (e.clientX - e.currentTarget.getBoundingClientRect().left) / beatWidth)
     openSignature(e, beat, popover)
   }
-  return <div className="signature-lane" onDoubleClick={edit} onContextMenu={edit} title={tr('Double-click a bar to change its time signature')}>
+  const drag = (e: React.PointerEvent, point: Bar): void => {
+    if (e.button !== 0) return
+    useProjectStore.getState().selectArrangement({ kind: 'signature', position: point.index }, null)
+    const copy = e.altKey
+    if (!copy && point.index === 0) return
+    const x0 = e.clientX
+    const offset = beatAt(x0) - point.beat
+    let target: number | undefined
+    trackPointer(ev => {
+      if (Math.abs(ev.clientX - x0) < 3 && target === undefined) return
+      const bar = barAt(project, Math.max(0, beatAt(ev.clientX) - offset)).index
+      target = bar === 0 || changes.has(bar) ? undefined : bar
+      setPreview(target === undefined ? null : { point, bar: target })
+    }, () => {
+      setPreview(null)
+      if (target === undefined || useProjectStore.getState().project.id !== project.id) return
+      markStep()
+      placeTimelinePoint({ kind: 'signature', bar: point.index, num: point.num, den: point.den }, target, copy ? 'copy' : 'move')
+    }, () => setPreview(null))
+  }
+  return <div ref={ref} className="signature-lane" onDoubleClick={edit} onContextMenu={edit}
+    title={tr('Double-click a bar to change its time signature')}
+    onPointerDown={e => {
+      if (e.button !== 0 || e.target !== e.currentTarget) return
+      useProjectStore.getState().selectArrangement(null, null)
+      seek(barAt(project, beatAt(e.clientX)).beat)
+    }}>
     {points.map(b => <button key={b.index} style={{ left: b.beat * beatWidth }}
+      type="button" aria-pressed={selection?.kind === 'signature' && selection.position === b.index}
       title={trf('Time signature from bar {n}', { n: b.index + 1 })}
-      onContextMenu={e => { e.preventDefault(); openSignature(e, b.beat, popover) }}
+      onPointerDown={e => drag(e, b)}
+      onContextMenu={e => {
+        e.preventDefault()
+        useProjectStore.getState().selectArrangement({ kind: 'signature', position: b.index }, null)
+        openSignature(e, b.beat, popover)
+      }}
+      onDoubleClick={e => openSignature(e, b.beat, popover)}
       onClick={e => {
+        if (e.detail !== 0) return
         const rect = e.currentTarget.getBoundingClientRect()
         openSignature({ clientX: rect.left, clientY: rect.bottom }, b.beat, popover)
       }}>{b.num}/{b.den}</button>)}
+    {preview && <span className="signature-point point-preview" aria-hidden="true" style={{ left: beatAtBar(project, preview.bar) * beatWidth }}>
+      {preview.point.num}/{preview.point.den}
+    </span>}
   </div>
 }

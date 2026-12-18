@@ -37,6 +37,8 @@ const ALIASES: Record<string, string> = {
   'm7(b5)': 'm7b5', sus: 'sus4', dom7: '7', '7b9': '7(b9)', '7#9': '7(#9)', '7#11': '7(#11)', '7b13': '7(b13)'
 }
 const PITCH_CLASS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }
+const PITCH_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']
+const CHORD_VOICINGS = CHORD_QUALITIES.flatMap(quality => quality.voicings)
 
 export interface ChordSymbol { root: string; suffix: string; bass: string }
 
@@ -55,6 +57,24 @@ export function formatChordSymbol(chord: ChordSymbol): string {
 
 export function chordQuality(suffix: string): number {
   return CHORD_QUALITIES.findIndex(quality => quality.voicings.some(voicing => voicing[0] === suffix))
+}
+
+export function recognizeChord(pitches: readonly number[]): ChordSymbol | null {
+  const notes = [...new Set([...pitches].sort((a, b) => a - b).map(pitch => pitch % 12))]
+  if (notes.length < 2) return null
+  const [bass, ...upperNotes] = notes
+  const match = (tones: number[]): ChordSymbol | null => {
+    for (const root of tones) {
+      const voicing = CHORD_VOICINGS.find(([, , intervals]) =>
+        intervals.length === tones.length && intervals.every(interval => tones.includes((root + interval) % 12)))
+      if (voicing) return { root: PITCH_NAMES[root], suffix: voicing[0], bass: root === bass ? '' : PITCH_NAMES[bass] }
+    }
+    return null
+  }
+  // Prefer a complete chord (root position first, then inversions) before treating the bass as an extra note.
+  const lowestPitch = Math.min(...pitches)
+  const bassDoubled = pitches.some(pitch => pitch !== lowestPitch && pitch % 12 === bass)
+  return match(notes) ?? (upperNotes.length >= 3 && !bassDoubled ? match(upperNotes) : null)
 }
 
 export function chordPreviewNotes(chord: ChordSymbol | null): number[] {

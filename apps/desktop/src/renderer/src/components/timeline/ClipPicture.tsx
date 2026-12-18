@@ -4,7 +4,7 @@ import { useUIStore } from '../../stores/ui.store'
 import { bufferOf, onBuffersChanged } from '../../audio/engine'
 import { minMax } from '../../audio/wave'
 import { bars } from '../../audio/timemap'
-import { srcAt } from './studioOps'
+import { audioClipMapping, visibleClipNotes } from '../../audio/clipWindow'
 import type { Clip, Track } from '../../types'
 
 // the notes of a MIDI clip on a small piano-roll grid, or the waveform of an audio clip, over the whole width
@@ -40,12 +40,13 @@ export function ClipPicture({ clip, track }: { clip: Clip; track: Track }): Reac
         g.fillRect(Math.round(x), 0, 1, H)
       }
     }
-    if (clip.notes?.length) {
-      const lo = Math.min(...clip.notes.map((n) => n.pitch)) - 2, hi = Math.max(...clip.notes.map((n) => n.pitch)) + 2
+    const notes = visibleClipNotes(clip)
+    if (notes.length) {
+      const lo = Math.min(...notes.map((n) => n.pitch)) - 2, hi = Math.max(...notes.map((n) => n.pitch)) + 2
       const rows = Math.max(12, hi - lo + 1), rh = H / rows
       for (let r = 0; r < rows; r++) { if ([1, 3, 6, 8, 10].includes((hi - r) % 12)) { g.fillStyle = 'rgba(255,255,255,0.025)'; g.fillRect(0, r * rh, W, rh) } }
       g.fillStyle = track.color
-      for (const n of clip.notes) {
+      for (const n of notes) {
         const x = (n.startTime / beats) * W, w = Math.max(2, (n.duration / beats) * W - 1)
         g.globalAlpha = 0.55 + 0.45 * Math.min(1, (n.velocity ?? 100) / 127)
         g.fillRect(x, (hi - n.pitch) * rh + 1, w, Math.max(2, rh - 2))
@@ -55,10 +56,11 @@ export function ClipPicture({ clip, track }: { clip: Clip; track: Track }): Reac
       const buf = bufferOf(clip.audioFile)
       if (!buf) return
       const mid = H / 2, cols = Math.floor(W * dpr), gain = clip.gain ?? 1
+      const { sourceAt } = audioClipMapping(clip, project)
       g.setTransform(1, 0, 0, 1, 0, 0)
       g.fillStyle = track.color
       for (let x = 0; x < cols; x++) {
-        const t0 = srcAt(clip, project, (x / cols) * beats), t1 = srcAt(clip, project, ((x + 1) / cols) * beats)
+        const t0 = sourceAt((x / cols) * beats), t1 = sourceAt(((x + 1) / cols) * beats)
         const [l, h] = minMax(buf, t0, t1)
         const top = (mid - Math.min(1, h * gain) * mid * 0.95) * dpr, bot = (mid - Math.max(-1, l * gain) * mid * 0.95) * dpr
         g.fillRect(x, top, 1, Math.max(1, bot - top))

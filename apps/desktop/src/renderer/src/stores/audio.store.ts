@@ -3,6 +3,7 @@ import { create } from 'zustand'
 interface AudioState {
   isPlaying: boolean
   isRecording: boolean
+  countingIn: boolean
   currentBeat: number
   bpm: number
   masterVolume: number
@@ -25,6 +26,7 @@ interface AudioState {
 export const useAudioStore = create<AudioState>((set, get) => ({
   isPlaying: false,
   isRecording: false,
+  countingIn: false,
   currentBeat: 0,
   bpm: 120,
   masterVolume: 0.8,

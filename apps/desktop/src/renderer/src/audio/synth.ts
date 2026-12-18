@@ -72,7 +72,7 @@ export function playSynthNote(
 }
 
 // a short click for the metronome (higher and louder on the first beat of a bar)
-export function playClick(ctx: BaseAudioContext, dest: AudioNode, when: number, accent: boolean): void {
+export function playClick(ctx: BaseAudioContext, dest: AudioNode, when: number, accent: boolean): OscillatorNode {
   const osc = ctx.createOscillator()
   const g = ctx.createGain()
   osc.frequency.value = accent ? 1760 : 1100
@@ -81,6 +81,7 @@ export function playClick(ctx: BaseAudioContext, dest: AudioNode, when: number, 
   osc.connect(g).connect(dest)
   osc.start(when)
   osc.stop(when + 0.06)
+  return osc
 }
 
 // ── more built-in sounds: drum kit, guitars, electric piano, 808 ─────────────

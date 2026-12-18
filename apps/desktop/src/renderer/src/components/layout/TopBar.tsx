@@ -74,7 +74,7 @@ export function TopBar(): React.ReactElement {
   const setChatOpen = useUIStore((s) => s.setChatOpen)
   const { t } = useTranslation()
   const {
-    isPlaying, isRecording, bpm, loading,
+    isPlaying, isRecording, countingIn, bpm, loading,
     setBpm, masterVolume, setMasterVolume,
     toggleMetronome, metronomeEnabled
   } = useAudioStore()
@@ -156,7 +156,7 @@ export function TopBar(): React.ReactElement {
         <button
           className={`tb-btn${isPlaying ? ' active' : ''}`}
           title={loading ? tr('Reading audio files…') : undefined}
-          onClick={() => (isPlaying ? pause() : void play())}
+          onClick={() => (isPlaying || isRecording ? pause() : void play())}
           data-tooltip={isPlaying ? t('toolbar.pause') : t('toolbar.play')}
           data-play="1"
           style={{ width: 36, height: 36, borderRadius: 8 }}
@@ -175,13 +175,15 @@ export function TopBar(): React.ReactElement {
         {/* Record */}
         <button
           className={`tb-btn record${isRecording ? ' active' : ''}`}
+          aria-label={countingIn ? tr('Counting in…') : t('toolbar.record')}
           onClick={() => void toggleRecord()}
-          data-tooltip={t('toolbar.record')}
+          data-tooltip={countingIn ? tr('Counting in…') : t('toolbar.record')}
         >
           <svg width="11" height="11" viewBox="0 0 11 11" fill="currentColor">
             <circle cx="5.5" cy="5.5" r="4.5" />
           </svg>
         </button>
+        {countingIn && <span className="transport-count-in" role="status">{tr('Counting in…')}</span>}
       </div>
 
       <div className="tb-divider" />

@@ -4,6 +4,7 @@ import { useProjectStore } from '../stores/project.store'
 import { useUIStore } from '../stores/ui.store'
 import { GRID_OPTIONS, gridOf } from './grid'
 import type { Note } from '../types'
+import { noteOverlapsClip } from '../audio/clipWindow'
 
 export interface QuantizeOptions {
   grid: string          // id of a GRID_OPTIONS entry (never 'off')
@@ -84,9 +85,11 @@ export function quantizeSelection(o: QuantizeOptions = loadOptions(), useSelecte
         return { ...clip, startTime }
       }
       const before = clip.notes ?? []
-      const only = noteIds.size && clip.id === pianoClip?.id ? new Set(before.filter(n => noteIds.has(n.id)).map(n => n.id)) : undefined
-      const notes = quantizeNotes(before, o, only?.size ? only : undefined)
-      count += only?.size || notes.length
+      const selectedOnly = noteIds.size > 0 && clip.id === pianoClip?.id
+      const ids = new Set(before.filter(n => n.startTime >= 0 && noteOverlapsClip(n, clip.duration)
+        && (!selectedOnly || noteIds.has(n.id))).map(n => n.id))
+      const notes = quantizeNotes(before, o, ids)
+      count += ids.size
       if (!notes.some((n, i) => n.startTime !== before[i].startTime || n.duration !== before[i].duration)) return clip
       changed = true
       return { ...clip, notes }

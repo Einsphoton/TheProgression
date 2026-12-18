@@ -2,7 +2,7 @@
 // track, take lanes for comping, and the return tracks with their effects.
 import { usePluginsStore } from '../../stores/plugins.store'
 import { isInstrumentLike, onVstChange, type PluginInfo, showVstEditor, vstFailure, vstParams, vstApplyState, vstStateNow, type VstParam } from '../../audio/vst/host'
-import { liveSampleRate, warmInstrument } from '../../audio/engine'
+import { liveSampleRate, seek, warmInstrument } from '../../audio/engine'
 import { TIMBRES } from '../../audio/synth'
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -25,6 +25,8 @@ import { useSoundPack } from '../../lib/useSoundPack'
 import { PACK_INSTRUMENTS, packOf } from '../../audio/soundbank'
 import { isInsertPlugin } from '../../lib/pluginList'
 import { PluginPicker } from '../common/PluginPicker'
+import { markStep } from '../../shortcuts/history'
+import { placeTimelinePoint } from './arrangementOps'
 const PACK_NAMES: Record<string, string> = { salamander: 'Salamander', vsco: 'VSCO-2', musescore: 'MuseScore', generaluser: 'GeneralUser' }
 
 const small: React.CSSProperties = { fontSize: 10, padding: '1px 6px' }
@@ -519,6 +521,8 @@ export function TempoLane({ beatWidth, popover }: { beatWidth: number; popover: 
   const project = useProjectStore((s) => s.project)
   const updateProject = useProjectStore((s) => s.updateProject)
   const setBpm = useProjectStore((s) => s.setBpm)
+  const selection = useProjectStore(s => s.arrangementSelection)
+  const [copyPreview, setCopyPreview] = useState<{ beat: number; bpm: number } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const pts = tempoPoints(project)
   const lo = Math.min(60, ...pts.map((p) => p.bpm)) - 10
@@ -531,6 +535,7 @@ export function TempoLane({ beatWidth, popover }: { beatWidth: number; popover: 
 
   const edit = (e: React.MouseEvent, beat: number, bpm: number): void => {
     e.preventDefault(); e.stopPropagation()
+    useProjectStore.getState().selectArrangement({ kind: 'tempo', position: beat }, null)
     const current = (): typeof extra => useProjectStore.getState().project.tempoMap ?? []
     const isFirst = beat === 0
     popover({
@@ -545,26 +550,44 @@ export function TempoLane({ beatWidth, popover }: { beatWidth: number; popover: 
     })
   }
 
-  const drag = (e: React.PointerEvent, beat: number): void => {
+  const drag = (e: React.PointerEvent, point: { beat: number; bpm: number }): void => {
     if (e.button !== 0) return
     e.stopPropagation()
-    const point = extra.find(t => t.beat === beat)
-    if (!point) return
+    const { beat } = point
+    useProjectStore.getState().selectArrangement({ kind: 'tempo', position: beat }, null)
+    const copy = e.altKey
+    if (beat === 0 && !copy) return
     let last = beat
+    let destination: number | undefined
     const x0 = e.clientX
+    const grab = beatAt(x0) - beat
     trackPointer(ev => {
-      if (Math.abs(x0 - ev.clientX) < 3 && last === beat) return
-      const nb = Math.max(0.25, snapBeat(beatAt(ev.clientX), ev.altKey))
+      if (Math.abs(x0 - ev.clientX) < 3 && last === beat && destination === undefined) return
+      const nb = Math.max(0.25, snapBeat(beatAt(ev.clientX) - grab, ev.altKey && !copy))
+      if (copy) {
+        const occupied = (useProjectStore.getState().project.tempoMap ?? []).some(t => t.beat === nb)
+        destination = nb === beat || occupied ? undefined : nb
+        setCopyPreview(destination === undefined ? null : { beat: destination, bpm: point.bpm })
+        return
+      }
       if (nb === last) return
-      const current = useProjectStore.getState().project.tempoMap ?? []
-      if (current.some(t => t.beat === nb)) return
-      setExtra([...current.filter(t => t.beat !== last), { ...point, beat: nb }])
-      last = nb
-    })
+      if (last === beat) markStep()
+      if (placeTimelinePoint({ kind: 'tempo', beat: last, bpm: point.bpm }, nb, 'move')) last = nb
+    }, () => {
+      setCopyPreview(null)
+      if (destination === undefined || useProjectStore.getState().project.id !== project.id) return
+      markStep()
+      placeTimelinePoint({ kind: 'tempo', ...point }, destination, 'copy')
+    }, () => setCopyPreview(null))
   }
 
   return (
     <div ref={ref}
+      onPointerDown={e => {
+        if (e.button !== 0 || e.target !== e.currentTarget) return
+        useProjectStore.getState().selectArrangement(null, null)
+        seek(snapBeat(beatAt(e.clientX), e.altKey))
+      }}
       onDoubleClick={e => {
         if (e.target !== e.currentTarget) return
         const beat = Math.max(0, snapBeat(beatAt(e.clientX), e.altKey))
@@ -580,12 +603,16 @@ export function TempoLane({ beatWidth, popover }: { beatWidth: number; popover: 
           }).join(' ')} />
       </svg>
       {pts.map((p, i) => (
-        <div key={`${p.beat}-${i}`} onPointerDown={(e) => i > 0 && drag(e, p.beat)} onContextMenu={(e) => edit(e, p.beat, p.bpm)} onDoubleClick={(e) => edit(e, p.beat, p.bpm)}
-          style={{ position: 'absolute', left: p.beat * beatWidth - 4, top: yOf(p.bpm) - 4, cursor: i > 0 ? 'grab' : 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}>
-          <span style={{ width: 8, height: 8, background: '#10b981', borderRadius: 2, display: 'inline-block' }} />
-          <span style={{ fontSize: 10, color: '#6ee7b7', whiteSpace: 'nowrap' }}>{Math.round(p.bpm * 100) / 100}</span>
-        </div>
+        <button type="button" className="tempo-point" key={`${p.beat}-${i}`}
+          aria-pressed={selection?.kind === 'tempo' && selection.position === p.beat}
+          onPointerDown={e => drag(e, p)} onContextMenu={e => edit(e, p.beat, p.bpm)} onDoubleClick={e => edit(e, p.beat, p.bpm)}
+          onClick={e => { if (e.detail === 0) edit(e, p.beat, p.bpm) }}
+          style={{ left: Math.max(0, p.beat * beatWidth - 4), top: yOf(p.bpm) - 4 }}>
+          <i />{Math.round(p.bpm * 100) / 100}
+        </button>
       ))}
+      {copyPreview && <span className="tempo-point point-preview" aria-hidden="true"
+        style={{ left: copyPreview.beat * beatWidth - 4, top: yOf(copyPreview.bpm) - 4 }}><i />{copyPreview.bpm}</span>}
     </div>
   )
 }

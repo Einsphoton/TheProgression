@@ -14,7 +14,7 @@ import { glideSources } from './glide'
 import { playSampleNote, preparePreset, prepareSounds, presetFor, programOf, roomReverb, reverbOf, type Choke, type Sf2Preset } from './soundbank'
 import { encodeWav, peakOf } from './wav'
 import { MAX_STRETCH_SECONDS, stretchBuffer } from './stretch'
-import { beatToSec, bpmAt, barAt, isDownbeat, secToBeat, tempoPoints } from './timemap'
+import { beatToSec, bpmAt, countInBars, countInTiming, isDownbeat, secToBeat, tempoPoints } from './timemap'
 import { fxParamOf, hasAutomation, paramEvents, scheduleLane } from './automation'
 import { makeEffect, makeInsert } from './fx'
 import { applyOutput, audioSettings, outputBus, contextOptions, inputConstraints, onAudioSettings, stopTests } from './output'
@@ -22,6 +22,7 @@ import { liveInstance, makeVstInstrument, prepareMidiFx, prepareOne, prepareVst,
 import { loadWorklets } from './master/worklets'
 import { exportSampleRate } from '../lib/sampleRate'
 import { beatOfSrc, renderWarped } from './warp'
+import { audioClipTempo, visibleClipNotes } from './clipWindow'
 import { armedTrack, canRecordAudio, inputChannel, pickInput } from './recInput'
 
 // ── files → buffers ──────────────────────────────────────────────────────────
@@ -528,7 +529,7 @@ export function scheduleProject(
       const skip = Math.max(0, earliest - clipStart)              // playing from the middle of the clip
 
       if (clip.audioFile) {
-        const tempo = bpmAt(project, clip.startTime)
+        const tempo = audioClipTempo(clip, project)
         const spbProject = 60 / tempo
         let buf: AudioBuffer | undefined
         let offset: number
@@ -568,8 +569,9 @@ export function scheduleProject(
       }
 
       if (clip.notes?.length && !clip.audioFile) {
-        const glides = timbre === 'acid' && !instrument ? glideSources(clip.notes) : null          // acid bass: which notes slide
-        for (const n of clip.notes) {
+        const notes = visibleClipNotes(clip)
+        const glides = timbre === 'acid' && !instrument ? glideSources(notes) : null          // acid bass: which notes slide
+        for (const n of notes) {
           const nb = clip.startTime + n.startTime
           const ne = Math.min(nb + n.duration, clipEnd)
           if (ne <= fromBeat || nb >= clipEnd) continue
@@ -739,7 +741,7 @@ function liveBusesFor(c: AudioContext, beat = 0): Promise<MixBuses | undefined> 
 onAudioSettings((_s, rebuild) => {
   if (!ctx) return
   if (!rebuild) { void applyOutput(ctx); return }
-  if (playing) stop()
+  if (playing || useAudioStore.getState().isRecording) stop()
   for (const [id, m] of monitors) stopMonitor(id, m)
   monitorLoads.clear()
   liveBuses?.graph.dispose()
@@ -792,7 +794,7 @@ async function loadAllFiles(p: Project): Promise<void> {
     for (const c of t.clips) {
       if (!c.audioFile) continue
       files.add(c.audioFile)
-      const tempo = bpmAt(p, c.startTime)
+      const tempo = audioClipTempo(c, p)
       if (c.warpMarkers?.length) marked.push([c, sourceSecPerBeat(c.warpBpm, tempo), 60 / tempo])
       else if (c.warpBpm) synced.set(warpKey(c.audioFile, c.warpBpm, tempo), [c.audioFile, c.warpBpm, tempo, c.gridFirst])
     }
@@ -818,27 +820,22 @@ function structureSignature(p: Project): string {
       t.id, t.type, t.name, trackOutputKey(t), t.automation ?? {}, insertSignature(t.fx),
       t.instrument ? [t.instrument.id, t.instrument.on] : 0,
       t.clips.filter((c) => !recordingClips.has(c.id)).map((c) => [c.id, c.startTime, c.duration, c.offset ?? 0, c.audioFile ?? '', c.gain ?? 1, c.warpBpm ?? 0, c.fadeIn ?? 0, c.fadeOut ?? 0,
-        c.warpMarkers ?? [], (c.notes ?? []).map((n) => `${n.pitch}/${n.startTime}/${n.duration}/${n.velocity}`).join(';')])
+        c.warpTempoOffset ?? 0, c.warpMarkers ?? [], (c.notes ?? []).map((n) => `${n.pitch}/${n.startTime}/${n.duration}/${n.velocity}`).join(';')])
     ])
   ])
 }
 
-// clicks for the count-in: `bars` bars ending at context time `end`, in the tempo of `beat`
-function scheduleCountIn(c: AudioContext, end: number, beat: number, barsCount: number): number {
-  const p = useProjectStore.getState().project
-  const bar = barAt(p, beat)
-  const spb = 60 / bpmAt(p, beat)
-  const beatsPerBar = Math.max(1, Math.round(bar.length))
-  const n = barsCount * beatsPerBar
-  const pre = n * spb
-  for (let k = 0; k < n; k++) playClick(c, master!, end - pre + k * spb, k % beatsPerBar === 0)
-  return pre
+let countInClicks: OscillatorNode[] = []
+
+export function recordingHasStarted(): boolean {
+  return playing && !!ctx && ctx.currentTime >= startCtxTime
 }
 
 async function startAt(beat: number, countInBars = 0): Promise<void> {
   const my = ++epoch
   const c = ensureContext()
   if (c.state === 'suspended') await c.resume()
+  if (my !== epoch || c !== ctx) return
   const project = useProjectStore.getState().project
   useAudioStore.setState({ loading: true })
   await loadWorklets(c)                                       // Mastering processors as track effects
@@ -852,7 +849,11 @@ async function startAt(beat: number, countInBars = 0): Promise<void> {
   lastSignature = structureSignature(latest)
   playedTempo = tempoKey(latest)
   let when = c.currentTime + Math.max(0.06, pluginLead(c, latest) + 0.02)
-  if (countInBars > 0) when += scheduleCountIn(c, when + 60 / bpmAt(latest, beat) * Math.round(barAt(latest, beat).length) * countInBars, beat, countInBars)
+  if (countInBars > 0) {
+    const { clicks, perBar, interval } = countInTiming(latest, beat, countInBars)
+    countInClicks = Array.from({ length: clicks }, (_, i) => playClick(c, master!, when + i * interval, i % perBar === 0))
+    when += clicks * interval
+  }
   const loop = activeLoop(latest)
   current = scheduleProject(c, master!, latest, beat, when, { buses, untilBeat: loop && beat < loop.end ? loop.end : undefined })
   stopScheduledMonitors(current)
@@ -862,7 +863,7 @@ async function startAt(beat: number, countInBars = 0): Promise<void> {
   playProject = latest
   playing = true
   recPlayStart = when
-  useAudioStore.setState({ isPlaying: true })
+  useAudioStore.setState({ isPlaying: true, countingIn: countInClicks.length > 0 })
   metroBeat = Math.ceil(beat - 1e-6)
   tick()
   window.clearInterval(metroTimer)
@@ -889,6 +890,11 @@ function tick(): void {
   cancelAnimationFrame(raf)
   const frame = (): void => {
     if (!playing) return
+    if (countInClicks.length && recordingHasStarted()) {
+      countInClicks = []
+      useAudioStore.setState({ countingIn: false })
+      if (structureSignature(useProjectStore.getState().project) !== lastSignature) restartSoon()
+    }
     prepareLoop()
     const beat = currentBeat()
     useAudioStore.setState({ currentBeat: beat })
@@ -922,12 +928,14 @@ function metronomeTick(): void {
   }
 }
 
-export async function play(): Promise<void> {
+export async function play(countInBars = 0): Promise<void> {
   if (playing) return
-  await startAt(useAudioStore.getState().currentBeat)
+  await startAt(useAudioStore.getState().currentBeat, countInBars)
 }
 
 function halt(): void {
+  for (const click of countInClicks) click.stop()
+  countInClicks = []
   current?.stop()
   pendingLoop?.sched.stop()
   current = null
@@ -949,9 +957,10 @@ export function pause(): void {
     cancelAnimationFrame(raf)
     useAudioStore.setState({ isPlaying: false, currentBeat: beat })
   } else {
+    halt()
     useAudioStore.setState({ isPlaying: false, loading: false })
   }
-  useAudioStore.setState({ retiming: false })
+  useAudioStore.setState({ retiming: false, countingIn: false })
   if (useAudioStore.getState().isRecording) void stopRecording()
 }
 
@@ -962,6 +971,7 @@ export function stop(): void {
 
 export function seek(beat: number): void {
   const b = Math.max(0, beat)
+  if (useAudioStore.getState().countingIn) pause()
   if (playing) {
     halt()
     void startAt(b)
@@ -977,6 +987,7 @@ let restartToken = 0
 // stretching every synced song again, which takes a moment) while the old one keeps playing, then switch over at the
 // same place. Before, it went silent while stretching, which looked as if pressing Enter in the tempo field stopped it.
 function restartSoon(): void {
+  if (useAudioStore.getState().countingIn) return
   window.clearTimeout(restartTimer)
   // a new tempo means stretching every synced song again: wait until the tempo stays put (typing, the mouse wheel,
   // the arrow keys), so not one stretch per step is started (owner: the new tempo came only after Stop and Play)
@@ -1418,7 +1429,7 @@ export async function startRecording(): Promise<string | null> {
   recTrackId = trackId
   loopWraps.length = 0
   const project = useProjectStore.getState().project
-  const countIn = Math.max(0, Math.min(4, project.countIn ?? 0))
+  const countIn = countInBars(project.countIn)
   recorder = new MediaRecorder(recStream)
   recorder.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data) }
   recorder.start(250)

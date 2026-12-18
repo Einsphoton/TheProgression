@@ -8,7 +8,7 @@
   --text-primary:#f2f3f6; --text-secondary:#c7cbd2; --text-muted:#a0a6b0; --text-disabled:#747a84;
 }
 :root[data-theme="light"] { --border:#c4c7cd; --bg-hover:#cbd4e2; --accent-dim:#c6e0ff; --accent-light:#1258a6; --text-muted:#626978 }
-:root { --topbar-h:58px; --statusbar-h:23px; --hair:color-mix(in srgb,var(--text-primary) 9%,transparent) }
+:root { --topbar-h:58px; --statusbar-h:23px }
 .app-shell { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif; font-variant-numeric:tabular-nums }
 .app-body,.app-main { position:relative; min-height:0 }
 .app-topbar { background:linear-gradient(180deg,var(--bg-tertiary),var(--bg-secondary)); border-bottom-color:var(--border); white-space:nowrap }
@@ -63,7 +63,44 @@
 .tracks-title strong { color:var(--text-primary) }
 .tracks-title span { flex:1; color:var(--text-muted) }
 .tracks-title button { background:var(--bg-tertiary); box-shadow:inset 0 0 0 1px var(--border-mid) }
-.meter-grid { position:absolute; top:0; bottom:0; pointer-events:none; background-image:linear-gradient(90deg,var(--hair) 1px, transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--text-primary) 4%,transparent) 1px,transparent 1px),linear-gradient(90deg,transparent 50%,#0000000e 50%); background-size:var(--measure) 100%,var(--pulse) 100%,calc(2 * var(--measure)) 100% }
+.time-grid {
+  position:absolute;
+  inset:0;
+  overflow:hidden;
+  pointer-events:none;
+  --grid-angle:90deg;
+  --grid-measure-color:color-mix(in srgb,var(--text-primary) 23%,transparent);
+  --grid-beat-color:color-mix(in srgb,var(--text-primary) 13%,transparent);
+  --grid-division-color:color-mix(in srgb,var(--text-primary) 7%,transparent);
+  background:repeating-linear-gradient(var(--grid-angle),var(--grid-division-color) 0 1px,transparent 1px var(--grid-division)) left bottom / 100% var(--grid-division-height,100%) no-repeat;
+}
+.time-grid-meter {
+  position:absolute;
+  top:0;
+  bottom:0;
+  background:
+    repeating-linear-gradient(var(--grid-angle),var(--grid-measure-color) 0 1px,transparent 1px var(--grid-measure)) left bottom / 100% 100% no-repeat,
+    repeating-linear-gradient(var(--grid-angle),var(--grid-pulse-color,var(--grid-beat-color)) 0 1px,transparent 1px var(--grid-pulse)) left bottom / 100% var(--grid-beat-height,100%) no-repeat;
+}
+.time-grid-turned { --grid-angle:0deg }
+.time-grid-turned .time-grid-meter { left:0; right:0; bottom:auto }
+.time-grid-arrangement {
+  --grid-measure-color:color-mix(in srgb,var(--text-primary) 12%,transparent);
+  --grid-beat-color:color-mix(in srgb,var(--text-primary) 7%,transparent);
+  --grid-division-color:color-mix(in srgb,var(--text-primary) 4%,transparent);
+}
+.time-grid-arrangement .time-grid-meter::before {
+  content:'';
+  position:absolute;
+  inset:0;
+  background:repeating-linear-gradient(90deg,transparent 0 var(--grid-band),#0000000e var(--grid-band) calc(2 * var(--grid-band)));
+}
+.time-grid-ruler {
+  --grid-beat-height:7px;
+  --grid-division-height:4px;
+  --grid-beat-color:color-mix(in srgb,var(--text-primary) 24%,transparent);
+  --grid-division-color:color-mix(in srgb,var(--text-primary) 15%,transparent);
+}
 .track-grid::after { content:''; display:block; height:46px; position:sticky; left:0; width:var(--header); border-right:1px solid var(--border); pointer-events:none }
 .track-header { display:block; padding-left:calc(48px + var(--track-indent, 0px))!important; overflow:hidden; box-shadow:inset 0 1px #ffffff09 }
 .track-header.chosen { background-color:var(--bg-hover)!important }
@@ -172,8 +209,7 @@
 .piano-tools.compact>* { flex-shrink:0; white-space:nowrap }
 .piano-tools :is(input[type=number],select) { height:24px; padding:2px 5px; font-size:11px }
 .piano-ruler { flex:none; height:22px; position:relative; overflow:hidden; cursor:pointer; background:var(--bg-panel); border-bottom:1px solid var(--border); font:10px/18px ui-monospace,monospace; color:var(--text-secondary) }
-.piano-ruler span,.measure-lines { position:absolute; top:0; bottom:0; border-left:1px solid #ffffff24; background:linear-gradient(90deg,#ffffff0d 1px,transparent 1px) repeat-x left bottom; pointer-events:none; padding-left:4px; background-origin:border-box }
-.piano-ruler span { background-image:linear-gradient(90deg,#ffffff3d 1px,transparent 1px) }
+.piano-ruler span { position:absolute; top:0; pointer-events:none; padding-left:4px }
 .piano-ruler i { position:absolute; bottom:0; transform:translateX(-50%); border:6px solid transparent; border-top:8px solid #e7edf5; border-bottom:0 }
 .piano-key { display:flex; align-items:center; justify-content:flex-end; padding-right:4px; position:relative; background:linear-gradient(90deg,#b4b8bd,#e3e6ea 65%,#fafafa); border-bottom:1px solid #7b8085; cursor:pointer }
 .piano-key.black::before { content:''; position:absolute; inset:0 33% 1px 0; border:1px solid #101215; border-radius:0 3px 3px 0; background:linear-gradient(#484d53,#171a1e 55%); box-shadow:0 1px 2px #0008 }
@@ -264,10 +300,26 @@ select.strip-destination { width:100%; height:18px; border:none; border-radius:0
 .folder-track-count { color:var(--text-muted); font-size:10px }
 .folder-lane { position:absolute; inset:0; pointer-events:none; background:color-mix(in srgb,var(--text-secondary) 5%, transparent) }
 .arrangement-lane { position:absolute; inset:0; cursor:crosshair }
+.chord-lane { background:color-mix(in srgb,#54c7b4 8%,transparent) }
+.chord-lane::before { content:''; position:absolute; inset-inline:0; top:50%; height:1px; background:color-mix(in srgb,#54c7b4 25%,transparent); pointer-events:none }
 .arrangement-region { position:absolute; inset-block:4px; min-width:0; box-sizing:border-box; border:1px solid color-mix(in srgb,var(--card-accent) 55%,var(--border)); border-inline-start:3px solid var(--card-accent); border-radius:5px; color:var(--text-primary); background:color-mix(in srgb,var(--card-accent) 14%,var(--bg-panel)); overflow:hidden; box-shadow:0 2px 3px #0002 }
+.arrangement-region.selected { border-color:var(--card-accent); background:color-mix(in srgb,var(--card-accent) 29%,var(--bg-panel)); z-index:1 }
+.arrangement-region.drag-preview { opacity:.8; pointer-events:none; z-index:2 }
 .memo-region { --card-accent:#eab87b }
 .lyric-region { --card-accent:#b8a1ef }
-.chord-region { --card-accent:#54c7b4 }
+.chord-region {
+  --card-accent:#70d7bf;
+  inset-block:calc(50% - clamp(9px, 34%, 20px));
+  container-type:inline-size;
+  border:1px solid color-mix(in srgb,var(--card-accent) 66%,var(--border));
+  border-radius:3px 10px 10px 3px;
+  background:color-mix(in srgb,var(--card-accent) 24%,var(--bg-panel));
+  box-shadow:none;
+}
+.chord-region.selected {
+  background:color-mix(in srgb,var(--card-accent) 48%,var(--bg-panel));
+  box-shadow:inset 0 0 0 1px var(--card-accent);
+}
 .arrangement-card { display:flex; width:100%; height:100%; flex-direction:column; gap:3px; box-sizing:border-box; border:0; border-radius:0; background:none; color:inherit; padding:4px 9px 4px 7px; text-align:start; overflow:hidden; cursor:grab }
 .arrangement-card:active { cursor:grabbing }
 .arrangement-card:focus-visible,.signature-lane button:focus-visible { outline:2px solid var(--accent-light); outline-offset:-2px }
@@ -276,9 +328,14 @@ select.strip-destination { width:100%; height:18px; border:none; border-radius:0
 .arrangement-card-title bdi { text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
 .arrangement-card-text { display:block; min-height:0; overflow:hidden; white-space:pre-wrap; overflow-wrap:anywhere; font-size:11px; line-height:1.45; opacity:.9 }
 .lyric-region .arrangement-card-text { font-size:12px }
-.chord-region .arrangement-card { justify-content:center }
-.chord-region .arrangement-card-title { font-size:13px }
-.arrangement-resize { position:absolute; inset:0 0 0 auto; width:6px; cursor:ew-resize }
+.chord-region .arrangement-card { display:grid; grid-template-columns:minmax(0,1fr); align-content:center; padding:0 6px }
+.chord-region .arrangement-card-title { justify-content:center; font:700 17px/1.1 "IBM Plex Mono", ui-monospace, monospace; letter-spacing:-.04em; min-width:0 }
+.chord-region .arrangement-card-text { display:none }
+@container (max-width: 53px) {
+  .chord-region .arrangement-card-title { font-size:12px }
+}
+.arrangement-resize { position:absolute; inset:0 0 0 auto; width:min(6px, 30%); cursor:ew-resize }
+.arrangement-resize.start { inset-inline:0 auto }
 .arrangement-resize:hover { background:color-mix(in srgb,var(--card-accent) 45%,transparent) }
 .region-editor { width:min(490px,92vw) }
 .region-editor header>svg { color:#eab87b }
@@ -291,18 +348,24 @@ select.strip-destination { width:100%; height:18px; border:none; border-radius:0
 .region-editor-tabs { display:flex; gap:4px }
 .region-editor-tabs button[aria-pressed=true] { color:var(--text-primary); background:var(--bg-elevated); box-shadow:inset 0 0 0 1px var(--border-mid) }
 .region-editor-delete { color:var(--red) }
-.signature-row { position:sticky; display:flex; z-index:5; background:var(--bg-primary); border-bottom:1px solid var(--border); box-sizing:border-box }
+.signature-row { position:sticky; display:flex; z-index:8; background:var(--bg-primary); border-bottom:1px solid var(--border); box-sizing:border-box }
 .signature-head { box-sizing:border-box; position:sticky; left:0; z-index:6; flex-shrink:0; display:flex; align-items:center; padding:0 8px; background:var(--bg-secondary); border-inline-start:3px solid #a4a6ef; border-inline-end:1px solid var(--border); font-size:11px; color:var(--text-secondary) }
 .signature-lane { flex:1; position:relative; background:color-mix(in srgb,#a4a6ef 9%,transparent); cursor:crosshair }
-.signature-lane button { position:absolute; top:5px; padding:2px 7px; font:600 11px ui-monospace,monospace; color:var(--text-primary); background:var(--bg-panel); border:1px solid #a4a6ef88; border-radius:4px; cursor:pointer }
+.signature-lane button,.signature-point { position:absolute; top:5px; padding:2px 7px; font:600 11px ui-monospace,monospace; color:var(--text-primary); background:var(--bg-panel); border:1px solid #a4a6ef88; border-radius:4px; cursor:grab }
+.signature-lane button[aria-pressed="true"] { background:color-mix(in srgb,#a4a6ef 28%,var(--bg-panel)); border-color:#a4a6ef }
+.tempo-point { position:absolute; display:flex; align-items:center; gap:3px; padding:0 3px 0 0; border:0; border-radius:3px; background:transparent; color:#6ee7b7; white-space:nowrap; font:inherit; font-size:10px; cursor:grab }
+.tempo-point i { width:8px; height:8px; background:#10b981; border-radius:2px }
+.tempo-point[aria-pressed="true"] { outline:1px solid #10b981; background:var(--bg-panel) }
+.point-preview { opacity:.65; pointer-events:none }
 .editor-zoom { display:inline-flex; align-items:center; gap:4px; color:var(--text-secondary); font-size:14px; padding-inline:3px; white-space:nowrap }
 .editor-zoom input[type=range] { width:57px; min-width:0; height:14px; padding:0; margin:0; accent-color:var(--accent) }
 
 .region-menu-action { display:block; width:100%; padding:6px 10px; border:0; border-radius:5px; text-align:start; color:var(--text-primary); background:none; font:inherit; font-size:12px; cursor:pointer }
 .region-menu-action:hover,.region-menu-action:focus-visible { background:var(--bg-elevated); outline:0 }
 .region-menu-action.danger { color:var(--red) }
-.arrangement-card,.arrangement-resize { touch-action:none }
+.arrangement-card,.arrangement-resize { touch-action:none; user-select:none }
 .arrangement-resize::after { content:''; position:absolute; inset-block:29%; inset-inline-end:2px; width:2px; border-inline:1px solid var(--card-accent); opacity:0 }
+.arrangement-resize.start::after { inset-inline:2px auto }
 .arrangement-region:hover .arrangement-resize::after,.arrangement-region:focus-within .arrangement-resize::after { opacity:.9 }
 .chord-editor { width:min(560px,92vw) }
 .chord-editor header>svg { color:#54c7b4 }
@@ -321,4 +384,9 @@ select.strip-destination { width:100%; height:18px; border:none; border-radius:0
 .chord-keyboard .black { height:59%; z-index:2; background:#242a30; border:1px solid #16191c; box-shadow:0 2px 3px #0005 }
 .chord-keyboard .white.active { background:#54c7b4 }
 .chord-keyboard .black.active { background:#248e7c; border-color:#08695c }
+.chord-midi-status { display:flex; align-items:center; gap:7px; color:var(--text-secondary); font-size:12px; min-height:16px }
+.chord-midi-status svg { flex-shrink:0; color:#54c7b4 }
+.count-in-control { display:inline-flex; align-items:center; gap:5px; padding-inline:3px; font-size:11px; color:var(--text-secondary); white-space:nowrap }
+.count-in-control select { font-size:inherit; padding:2px 4px }
+.transport-count-in { color:var(--text-secondary); font-size:11px; white-space:nowrap }
 @media (max-width:470px) { .chord-controls { grid-template-columns:1fr 1fr } }

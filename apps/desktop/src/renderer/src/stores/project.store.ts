@@ -1,10 +1,14 @@
 import { create } from 'zustand'
 import { subscribeWithSelector } from 'zustand/middleware'
 import { isArrangementTrack } from '../types'
-import type { Project, Track, Clip, Note, AutoParam, AutoPoint, LoopRange, Marker, ReturnTrack } from '../types'
+import type { ArrangementRegionRef, Project, Track, Clip, Note, AutoParam, AutoPoint, LoopRange, Marker, ReturnTrack } from '../types'
 import { RETURN_DEFAULTS } from '../audio/fx'
-import { beatOfSrc, srcOfBeat } from '../audio/warp'
+import { trimClipStart, visibleClipNotes } from '../audio/clipWindow'
 import { nanoid } from 'nanoid'
+
+export type ArrangementSelection =
+  | { kind: 'regions'; regions: ArrangementRegionRef[] }
+  | { kind: 'tempo' | 'signature'; position: number }
 
 interface ProjectState {
   project: Project
@@ -12,6 +16,7 @@ interface ProjectState {
   selectedClipId: string | null
   selectedClipIds: string[]     // several clips (Ctrl/Shift+click, drag a frame); selectedClipId is one of them
   selectedNoteIds: string[]
+  arrangementSelection: ArrangementSelection | null
   filePath: string | null      // where the project was saved (null = never saved)
   dirty: boolean               // changed since the last save
   cleanToken: number           // bumped when the project is replaced or saved, so that it is not counted as an edit
@@ -24,6 +29,7 @@ interface ProjectState {
   setBpm: (bpm: number) => void
   selectClip: (id: string | null) => void
   selectClips: (ids: string[]) => void
+  selectArrangement: (selection: ArrangementSelection | null, trackId: string | null) => void
   toggleClipSelection: (id: string) => void
   moveClips: (ids: string[], dBeats: number) => void
   removeClips: (ids: string[]) => void
@@ -61,12 +67,6 @@ interface ProjectState {
   removeNote: (trackId: string, clipId: string, noteId: string) => void
 }
 
-// the file second that plays `beats` into an audio clip (sync and warp markers included)
-function fileSecAfter(c: Clip, beats: number, bpm: number): number {
-  const spb = 60 / (c.warpBpm || bpm || 120)
-  return srcOfBeat(c.warpMarkers, beatOfSrc(c.warpMarkers, c.offset ?? 0, spb) + beats, spb)
-}
-
 const defaultProject = (): Project => ({
   id: nanoid(),
   name: 'Untitled Project',
@@ -96,22 +96,25 @@ export const useProjectStore = create<ProjectState>()(
     selectedClipId: null,
     selectedClipIds: [],
     selectedNoteIds: [],
+    arrangementSelection: null,
     filePath: null,
     dirty: false,
     cleanToken: 0,
 
     setProject: (p) => set({ project: p }),
     loadProject: (p, filePath) =>
-      set((s) => ({ project: p, filePath, dirty: false, cleanToken: s.cleanToken + 1, selectedTrackId: null, selectedClipId: null, selectedClipIds: [], selectedNoteIds: [] })),
+      set((s) => ({ project: p, filePath, dirty: false, cleanToken: s.cleanToken + 1, selectedTrackId: null, selectedClipId: null, selectedClipIds: [], selectedNoteIds: [], arrangementSelection: null })),
     setFilePath: (filePath) => set({ filePath }),
     markClean: () => set((s) => ({ dirty: false, cleanToken: s.cleanToken + 1 })),
     markSaved: (project, filePath) => set((s) => ({ project, filePath, dirty: false, cleanToken: s.cleanToken + 1 })),
-    selectClip: (selectedClipId) => set({ selectedClipId, selectedClipIds: selectedClipId ? [selectedClipId] : [] }),
-    selectClips: (ids) => set({ selectedClipIds: ids, selectedClipId: ids[ids.length - 1] ?? null }),
+    selectClip: (selectedClipId) => set({ selectedClipId, selectedClipIds: selectedClipId ? [selectedClipId] : [], arrangementSelection: null }),
+    selectClips: (ids) => set({ selectedClipIds: ids, selectedClipId: ids[ids.length - 1] ?? null, arrangementSelection: null }),
+    selectArrangement: (arrangementSelection, selectedTrackId) =>
+      set({ arrangementSelection, selectedTrackId, selectedClipId: null, selectedClipIds: [], selectedNoteIds: [] }),
     toggleClipSelection: (id) =>
       set((s) => {
         const ids = s.selectedClipIds.includes(id) ? s.selectedClipIds.filter((x) => x !== id) : [...s.selectedClipIds, id]
-        return { selectedClipIds: ids, selectedClipId: ids.includes(id) ? id : ids[ids.length - 1] ?? null }
+        return { selectedClipIds: ids, selectedClipId: ids.includes(id) ? id : ids[ids.length - 1] ?? null, arrangementSelection: null }
       }),
     moveClips: (ids, dBeats) =>
       set((s) => {
@@ -215,15 +218,13 @@ export const useProjectStore = create<ProjectState>()(
         if (!track || !take) return s
         const a = take.startTime
         const b = take.startTime + take.duration
-        const bpm = s.project.bpm || 120
         const out: Clip[] = []
         for (const c of track.clips) {
           const ce = c.startTime + c.duration
           if (ce <= a + 1e-6 || c.startTime >= b - 1e-6) { out.push(c); continue }
           if (c.startTime < a) out.push({ ...c, duration: a - c.startTime })
           if (ce > b) {
-            const cut = b - c.startTime
-            out.push({ ...c, id: nanoid(), startTime: b, duration: ce - b, offset: c.audioFile ? fileSecAfter(c, cut, bpm) : c.offset })
+            out.push({ ...c, ...trimClipStart(c, b, s.project, 0), id: nanoid() })
           }
         }
         out.push({ ...take, id: nanoid() })
@@ -239,7 +240,9 @@ export const useProjectStore = create<ProjectState>()(
         const tracks = s.project.tracks.map((t) => ({
           ...t,
           clips: t.clips.map((c) => (c.audioFile && !c.warpBpm
-            ? { ...c, startTime: c.startTime * k, duration: c.duration * k, warpMarkers: c.warpMarkers?.map((m) => ({ ...m, beat: m.beat * k })) }
+            ? { ...c, startTime: c.startTime * k, duration: c.duration * k,
+              warpTempoOffset: c.warpTempoOffset === undefined ? undefined : c.warpTempoOffset * k,
+              warpMarkers: c.warpMarkers?.map((m) => ({ ...m, beat: m.beat * k })) }
             : c))      // synced samples keep their beats
         }))
         return { project: { ...s.project, bpm, tracks, updatedAt: new Date().toISOString() } }
@@ -268,19 +271,12 @@ export const useProjectStore = create<ProjectState>()(
       if (!track || !clip) return false
       const cut = atBeat - clip.startTime
       if (cut <= 0.01 || cut >= clip.duration - 0.01) return false
-      const bpm = s.project.bpm || 120
       const left: Clip = { ...clip, duration: cut }
       const right: Clip = {
-        ...clip, id: nanoid(), startTime: atBeat, duration: clip.duration - cut,
-        offset: clip.audioFile ? fileSecAfter(clip, cut, bpm) : clip.offset,
-        notes: clip.notes
-          ? clip.notes.filter((n) => n.startTime + n.duration > cut).map((n) => ({
-              ...n, id: nanoid(), startTime: Math.max(0, n.startTime - cut),
-              duration: n.startTime < cut ? n.startTime + n.duration - cut : n.duration
-            }))
-          : undefined
+        ...clip, ...trimClipStart(clip, atBeat, s.project, 0), id: nanoid()
       }
-      if (left.notes) left.notes = left.notes.filter((n) => n.startTime < cut).map((n) => ({ ...n, duration: Math.min(n.duration, cut - n.startTime) }))
+      if (left.notes) left.notes = visibleClipNotes(left)
+      if (right.notes) right.notes = visibleClipNotes(right).map(n => ({ ...n, id: nanoid() }))
       set({
         project: {
           ...s.project,
@@ -309,7 +305,7 @@ export const useProjectStore = create<ProjectState>()(
       }),
     updateProject: (patch) =>
       set((s) => ({ project: { ...s.project, ...patch, updatedAt: new Date().toISOString() } })),
-    newProject: () => set((s) => ({ project: defaultProject(), filePath: null, dirty: false, cleanToken: s.cleanToken + 1, selectedTrackId: null, selectedClipId: null, selectedClipIds: [], selectedNoteIds: [] })),
+    newProject: () => set((s) => ({ project: defaultProject(), filePath: null, dirty: false, cleanToken: s.cleanToken + 1, selectedTrackId: null, selectedClipId: null, selectedClipIds: [], selectedNoteIds: [], arrangementSelection: null })),
 
     addTrack: (type) =>
       set((s) => {
@@ -342,12 +338,16 @@ export const useProjectStore = create<ProjectState>()(
         const removedClips = new Set(removed.clips.map(c => c.id))
         const selectedClipIds = s.selectedClipIds.filter(clipId => !removedClips.has(clipId))
         const lostPrimary = s.selectedClipId !== null && removedClips.has(s.selectedClipId)
+        const arrangementSelection = s.arrangementSelection?.kind === 'regions'
+          ? { ...s.arrangementSelection, regions: s.arrangementSelection.regions.filter(region => region.trackId !== id) }
+          : s.arrangementSelection
         const tracks = s.project.tracks.filter(t => t.id !== id).map(t => {
           if (t.parentId === id) return { ...t, parentId: undefined, folderId: t.folderId ?? removed.folderId }
           if (t.folderId === id) return { ...t, folderId: removed.folderId }
           return t
         })
         return { project: { ...s.project, tracks }, selectedClipIds,
+          arrangementSelection: arrangementSelection?.kind === 'regions' && !arrangementSelection.regions.length ? null : arrangementSelection,
           selectedTrackId: s.selectedTrackId === id ? null : s.selectedTrackId,
           selectedClipId: lostPrimary ? selectedClipIds.at(-1) ?? null : s.selectedClipId,
           selectedNoteIds: lostPrimary ? [] : s.selectedNoteIds }
@@ -357,7 +357,8 @@ export const useProjectStore = create<ProjectState>()(
     selectTrack: (id) =>
       set((s) => {
         const owner = s.project.tracks.find((t) => t.clips.some((c) => c.id === s.selectedClipId))
-        return { selectedTrackId: id, selectedClipId: owner && owner.id !== id ? null : s.selectedClipId }
+        return { selectedTrackId: id, selectedClipId: owner && owner.id !== id ? null : s.selectedClipId,
+          arrangementSelection: s.selectedTrackId === id ? s.arrangementSelection : null }
       }),
 
     moveTrack: (id, toIndex) =>

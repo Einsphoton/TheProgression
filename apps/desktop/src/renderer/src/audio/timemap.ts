@@ -97,6 +97,15 @@ export function isDownbeat(p: TimeProject, beat: number): boolean {
   return Math.abs(barAt(p, beat).beat - beat) < 1e-6
 }
 
+export function countInBars(value = 0): number {
+  return Number.isFinite(value) ? Math.min(4, Math.max(0, Math.round(value))) : 0
+}
+
+export function countInTiming(p: TimeProject, beat: number, bars: number): { clicks: number; perBar: number; interval: number } {
+  const { num, den } = barAt(p, beat)
+  return { clicks: countInBars(bars) * num, perBar: num, interval: 60 / bpmAt(p, beat) * 4 / (den || 4) }
+}
+
 // "bar.beat" as DAWs show it, both counted from 1
 export function formatPosition(p: TimeProject, beat: number): string {
   const b = barAt(p, beat)

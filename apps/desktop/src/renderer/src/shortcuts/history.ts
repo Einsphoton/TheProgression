@@ -31,8 +31,20 @@ function restore(project: Project): void {
     const st = useProjectStore.getState()
     const ids = new Set(project.tracks.flatMap((t) => t.clips.map((c) => c.id)))
     const kept = st.selectedClipIds.filter((id) => ids.has(id))
+    let arrangementSelection = st.arrangementSelection
+    if (arrangementSelection?.kind === 'regions') {
+      const regions = arrangementSelection.regions.filter(({ trackId, id }) =>
+        project.tracks.find(t => t.id === trackId)?.regions?.some(region => region.id === id))
+      arrangementSelection = regions.length ? { kind: 'regions', regions } : null
+    } else if (arrangementSelection) {
+      const { kind, position } = arrangementSelection
+      const exists = kind === 'tempo' ? project.tempoMap?.some(point => point.beat === position)
+        : project.signatures?.some(point => point.bar === position)
+      if (position !== 0 && !exists) arrangementSelection = null
+    }
     useProjectStore.setState({
       project,
+      arrangementSelection,
       selectedClipIds: kept,
       selectedClipId: st.selectedClipId && ids.has(st.selectedClipId) ? st.selectedClipId : kept[kept.length - 1] ?? null,
       selectedTrackId: project.tracks.some((t) => t.id === st.selectedTrackId) ? st.selectedTrackId : null,

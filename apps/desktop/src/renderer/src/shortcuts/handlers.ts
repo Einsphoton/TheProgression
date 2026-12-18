@@ -4,6 +4,7 @@ import { useUIStore } from '../stores/ui.store'
 import type { Note, Track } from '../types'
 import { markStep, redo, undo } from './history'
 import { isPlaying, pause, play, stop } from '../audio/engine'
+import { noteOverlapsClip } from '../audio/clipWindow'
 import { startAnyRecording } from '../audio/midiRecord'
 import { tr } from '../i18n/tr'
 import { mapAutomationLane } from '../midi/hardware'
@@ -61,11 +62,11 @@ function noteClip(): { trackId: string; clipId: string; notes: Note[] } | null {
   const st = useProjectStore.getState()
   for (const t of st.project.tracks) {
     const c = t.clips.find((x) => x.id === st.selectedClipId && !x.audioFile)
-    if (c) return { trackId: t.id, clipId: c.id, notes: c.notes ?? [] }
+    if (c) return { trackId: t.id, clipId: c.id, notes: (c.notes ?? []).filter(n => noteOverlapsClip(n, c.duration)) }
   }
   const t = st.project.tracks.find((x) => x.id === st.selectedTrackId)
   const c = t?.clips.find((x) => !x.audioFile)
-  return t && c ? { trackId: t.id, clipId: c.id, notes: c.notes ?? [] } : null
+  return t && c ? { trackId: t.id, clipId: c.id, notes: (c.notes ?? []).filter(n => noteOverlapsClip(n, c.duration)) } : null
 }
 
 // arrow keys: move the selected notes (in the piano roll) or the selected clip by one grid step (or one pixel)
@@ -76,7 +77,7 @@ function nudge(direction: 1 | -1): void {
     const nc = noteClip()
     if (!nc) return
     for (const n of nc.notes) {
-      if (st.selectedNoteIds.includes(n.id)) st.updateNote(nc.trackId, nc.clipId, n.id, { startTime: Math.max(0, n.startTime + step) })
+      if (st.selectedNoteIds.includes(n.id)) st.updateNote(nc.trackId, nc.clipId, n.id, { startTime: Math.max(Math.min(0, n.startTime), n.startTime + step) })
     }
     return
   }
@@ -112,7 +113,7 @@ const HANDLERS: Record<string, () => void> = {
   'transport.playStop': () => {
     if (useUIStore.getState().activeView === 'mastering') { if (masterPlayer.playing) masterPlayer.pause(); else { if (isPlaying()) pause(); void masterPlayer.play() } return }
     if (masterPlayer.playing) masterPlayer.pause()
-    if (isPlaying()) pause(); else void play()
+    if (isPlaying() || useAudioStore.getState().isRecording) pause(); else void play()
   },
   'transport.play': () => { void play() },
   'transport.stop': () => pause(),
@@ -140,10 +141,12 @@ const HANDLERS: Record<string, () => void> = {
   'edit.redo': () => void redo(),
   'edit.copy': () => { copySelection() },
   'edit.cut': () => { cutSelection() },
-  'edit.paste': () => { const m = pasteClipboard(); if (m) window.alert(m) },
+  'edit.paste': () => { const m = pasteClipboard(); if (m) window.alert(tr(m)) },
   'edit.duplicate': () => {
-    if (useProjectStore.getState().selectedClipIds.length > 1 && duplicateSelection()) return
     const st = useProjectStore.getState()
+    if (st.arrangementSelection || st.selectedClipIds.length > 1) {
+      if (duplicateSelection() || st.arrangementSelection) return
+    }
     const owner = st.project.tracks.find((t) => t.clips.some((c) => c.id === st.selectedClipId))
     if (owner && st.selectedClipId) st.duplicateClip(owner.id, st.selectedClipId)
     else duplicateSelectedTrack()
@@ -159,8 +162,8 @@ const HANDLERS: Record<string, () => void> = {
     if (owner && st.selectedClipId) st.splitClip(owner.id, st.selectedClipId, useAudioStore.getState().currentBeat)
   },
   'clip.delete': () => {
-    if (useProjectStore.getState().selectedClipIds.length > 1 && deleteSelection()) return
     const st = useProjectStore.getState()
+    if ((st.arrangementSelection || st.selectedClipIds.length > 1) && deleteSelection()) return
     const owner = st.project.tracks.find((t) => t.clips.some((c) => c.id === st.selectedClipId))
     if (owner && st.selectedClipId) { st.removeClip(owner.id, st.selectedClipId); return }
     const t = selectedTrack()

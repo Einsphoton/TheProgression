@@ -160,10 +160,26 @@ export function runTarget(target: Target, v: number, press: boolean): void {
 
 // ── messages ──────────────────────────────────────────────────────────────────
 
-const held = new Map<string, number>()
+interface NoteCapture { onNotes?: (pitches: number[]) => void }
+const held = new Map<string, { portId: string; pitch: number; capture?: NoteCapture }>()
+let noteCapture: NoteCapture | undefined
+
+function clearCapturedNotes(portId: string): void {
+  for (const [id, note] of held) if (note.portId === portId && note.capture) held.delete(id)
+}
+
+/** Temporarily sends played notes to the editor. Held keys keep their original destination until released. */
+export function captureMidiNotes(onNotes: (pitches: number[]) => void): () => void {
+  const capture: NoteCapture = { onNotes }
+  noteCapture = capture
+  return () => {
+    if (noteCapture === capture) noteCapture = undefined
+    capture.onNotes = undefined
+  }
+}
 
 /** one message from a device (exported for tests) */
-export function onMessage(name: string, data: Uint8Array): void {
+export function onMessage(name: string, data: Uint8Array, portId = name): void {
   const [status, d1 = 0, d2 = 0] = Array.from(data)
   const special = specialKey(data)                        // transport buttons sent as MMC, start / stop or program change
   if (special) {
@@ -184,6 +200,22 @@ export function onMessage(name: string, data: Uint8Array): void {
   const key = keyOf(status, d1)
   const st = useMidiHw.getState()
   const isOn = kind === 0x90 && d2 > 0
+  const isOff = kind === 0x80 || (kind === 0x90 && !isOn)
+  const channel = status & 0x0f
+  const noteKey = `${portId}:${channel}:${d1}`
+  const previous = held.get(noteKey)
+  const cfg = settingsOf(name)
+  if (key && (kind === 0xb0 || isOn || isOff)) useMidiHw.setState({ last: { device: name, key, value: d2 } })
+  if (isOff && previous) {
+    held.delete(noteKey)
+    if (!previous.capture) noteOff(previous.pitch)
+    return
+  }
+  if (kind === 0xb0 && (d1 === 120 || d1 === 123)) {
+    for (const [id, note] of held) {
+      if (note.capture && note.portId === portId && id.startsWith(`${portId}:${channel}:`)) held.delete(id)
+    }
+  }
   // MIDI Learn: the next knob, fader, button or pad becomes the control of the waiting target
   if (st.learning && (st.learning.device === name || st.learning.device === '*') && key && (kind === 0xb0 || isOn)) {
     const list = mappingsOf(name).filter((m) => m.key !== key && JSON.stringify(m.target) !== JSON.stringify(st.learning!.target))
@@ -191,8 +223,6 @@ export function onMessage(name: string, data: Uint8Array): void {
     useMidiHw.setState({ learning: null })
     return
   }
-  const cfg = settingsOf(name)
-  if (key && (kind === 0xb0 || kind === 0x90 || kind === 0x80)) useMidiHw.setState({ last: { device: name, key, value: d2 } })
   if (launchpadMessage(name, status, d1, d2)) return
   if (cfg.control && key) {
     const m = mappingsOf(name).find((x) => x.key === key)
@@ -205,13 +235,11 @@ export function onMessage(name: string, data: Uint8Array): void {
   if (!cfg.notes) return
   if (isOn) {
     const p = Math.max(0, Math.min(127, d1 + 12 * useMidiHw.getState().octave))
-    held.set(`${name}:${d1}`, p)                           // the note off must stop the same (shifted) note
-    noteOn(p, d2)
-  } else if (kind === 0x80 || (kind === 0x90 && d2 === 0)) {
-    const p = held.get(`${name}:${d1}`) ?? d1
-    held.delete(`${name}:${d1}`)
-    noteOff(p)
-  }
+    const capture = previous ? previous.capture : noteCapture
+    held.set(noteKey, { portId, pitch: p, capture })
+    if (capture) capture.onNotes?.([...held.values()].filter(note => note.capture === capture).map(note => note.pitch))
+    else noteOn(p, d2)
+  } else if (isOff && !noteCapture) noteOff(d1)
 }
 
 // ── connection ────────────────────────────────────────────────────────────────
@@ -229,7 +257,7 @@ function refreshPorts(): void {
 
 function hook(input: MIDIInput): void {
   const name = input.name ?? '?'
-  input.onmidimessage = (e: MIDIMessageEvent) => { if (e.data) onMessage(name, e.data) }
+  input.onmidimessage = (e: MIDIMessageEvent) => { if (e.data) onMessage(name, e.data, input.id) }
   openWithRetry(input)
 }
 
@@ -253,6 +281,7 @@ export function startMidiHardware(): Promise<number> {
     access.onstatechange = (e) => {
       const port = (e as MIDIConnectionEvent).port
       if (port?.type === 'input' && port.state === 'connected') hook(port as MIDIInput)
+      if (port?.type === 'input' && port.state === 'disconnected') clearCapturedNotes(port.id)
       refreshPorts()
       launchpadAttach(access!)
     }
@@ -274,6 +303,7 @@ export async function reconnectMidi(): Promise<number> {
   const inputs: MIDIInput[] = []
   access.inputs.forEach((p) => inputs.push(p))
   for (const p of inputs) {
+    clearCapturedNotes(p.id)
     try { await p.close() } catch { /* was not open */ }
     hook(p)
   }

@@ -78,15 +78,21 @@ export function rowTops(rows: Row[], scale = 1): number[] {
 }
 
 // follow the mouse until the button is released
-export function trackPointer(onMove: (e: PointerEvent) => void, onUp?: (e: PointerEvent) => void): void {
+export function trackPointer(onMove: (e: PointerEvent) => void, onUp?: (e: PointerEvent) => void, onCancel?: () => void): void {
   const move = (e: PointerEvent): void => onMove(e)
-  const up = (e: PointerEvent): void => {
+  const cleanup = (): void => {
     window.removeEventListener('pointermove', move)
     window.removeEventListener('pointerup', up)
+    window.removeEventListener('pointercancel', cancel)
+  }
+  const up = (e: PointerEvent): void => {
+    cleanup()
     onUp?.(e)
   }
+  const cancel = (): void => { cleanup(); onCancel?.() }
   window.addEventListener('pointermove', move)
   window.addEventListener('pointerup', up)
+  if (onCancel) window.addEventListener('pointercancel', cancel)
 }
 
 /** The automation lanes open below a track (older projects stored a single one in showAutomation). */

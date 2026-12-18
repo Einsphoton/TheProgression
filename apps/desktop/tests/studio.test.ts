@@ -1,25 +1,28 @@
 // Tests of the Studio logic that does not need a sound card: tempo map, automation, warp markers,
 // loop recording passes, comping, groups, several clips at once, loop range and markers.
 // Run: pnpm --filter ai-music-studio-desktop test   (bundled with esbuild, run with node)
-import { barAt, bars, beatAtBar, beatToSec, bpmAt, formatPosition, isDownbeat, secToBeat } from '../src/renderer/src/audio/timemap'
+import { barAt, bars, beatAtBar, beatToSec, bpmAt, countInTiming, formatPosition, isDownbeat, secToBeat } from '../src/renderer/src/audio/timemap'
+import { audioClipMapping, audioClipTempo, trimClipStart, visibleClipNotes } from '../src/renderer/src/audio/clipWindow'
 import { applyGain, lowShare, mixTracks, peakScan, sumParts } from '../src/renderer/src/audio/dsp/kernels'
 import { valueAt } from '../src/renderer/src/audio/automation'
 import { beatOfSrc, srcOfBeat, validMarkers, warpSegments } from '../src/renderer/src/audio/warp'
 import { isAudible, recordingPieces } from '../src/renderer/src/audio/engine'
 import { useProjectStore } from '../src/renderer/src/stores/project.store'
-import type { Project, Track } from '../src/renderer/src/types'
+import type { Clip, Project, Track } from '../src/renderer/src/types'
 import { matchesQuery, tagCounts } from '../src/renderer/src/lib/librarySearch'
 import type { LibraryTrack } from '../src/renderer/src/lib/api'
 import { alignStarts, leadBeats, phaseAlign } from '../src/renderer/src/beatmatch/store'
-import { stemFile, pianoFocus, deleteBelongsToNotes, notesForRegion, editPianoNotes, duplicateTrack, copyRegionsForDrag } from '../src/renderer/src/components/timeline/studioOps'
+import { stemFile, pianoFocus, deleteBelongsToNotes, notesForRegion, editPianoNotes, duplicateTrack, copyRegionsForDrag, copySelection, pasteClipboard, deleteSelection } from '../src/renderer/src/components/timeline/studioOps'
+import { selectedArrangementRegions, writeArrangementRegions } from '../src/renderer/src/components/timeline/arrangementOps'
 import { DEFAULT_PARAMS, paramsFromSettings, settingsOf, toRequest } from '../src/renderer/src/components/create/params'
 import { settingLines } from '../src/renderer/src/lib/songSettings'
 import { autoStructure } from '../src/renderer/src/lib/lyrics'
 import { installProgress, rapLyrics } from '../src/renderer/src/lib/singer'
 import { buildRows } from '../src/renderer/src/components/timeline/studioLayout'
 import { quantizeSelection } from '../src/renderer/src/edit/quantize'
-import { CHORD_QUALITIES, chordPreviewNotes, formatChordSymbol, readChordSymbol } from '../src/renderer/src/edit/chordSymbols'
-import { snapDrag } from '../src/renderer/src/edit/grid'
+import { CHORD_QUALITIES, chordPreviewNotes, formatChordSymbol, readChordSymbol, recognizeChord } from '../src/renderer/src/edit/chordSymbols'
+import { captureMidiNotes, onMessage, useMidiHw } from '../src/renderer/src/midi/hardware'
+import { snapDrag, visibleGridStep } from '../src/renderer/src/edit/grid'
 import { armedTrack, inputChannel, pickInput } from '../src/renderer/src/audio/recInput'
 import { minMax } from '../src/renderer/src/audio/wave'
 import { applyDeltas, lowShare, roleOf, suggest as mixSuggest, type TrackStat } from '../src/renderer/src/audio/mixAssist'
@@ -552,6 +555,42 @@ check('search by stem name and several words', matchesQuery(stemT, 'vocals midni
   })))
   check('unrecognized chord suffix is preserved as text', readChordSymbol('C7alt')?.suffix === '7alt'
     && !chordPreviewNotes(readChordSymbol('C7alt')).length)
+  const detected = (pitches: number[]): string | null => {
+    const chord = recognizeChord(pitches)
+    return chord && formatChordSymbol(chord)
+  }
+  check('MIDI chord detection handles note order, octaves and doubling', detected([72, 64, 55, 48, 60]) === 'C')
+  check('MIDI chord detection identifies inversions and extensions', detected([61, 66, 69, 73, 76]) === 'F#m7/C#')
+  check('MIDI chord detection identifies a separate bass pitch', detected([50, 70, 74, 77, 81, 84]) === 'Bbmaj9/D'
+    && detected([54, 60, 64, 67]) === 'C/F#')
+  check('MIDI chord detection prefers a complete chord in root position when ambiguous',
+    detected([48, 64, 67, 69]) === 'C6')
+  check('MIDI chord detection leaves unmatched notes alone', detected([60, 61, 62]) === null && detected([60, 72]) === null)
+}
+
+{
+  const storage = useMidiHw.persist?.getOptions().storage
+  useMidiHw.persist?.setOptions({ storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
+  const snapshots: number[][] = []
+  const send = (status: number, pitch: number, velocity: number, portId = 'one'): void =>
+    onMessage('Test Keys', new Uint8Array([status, pitch, velocity]), portId)
+  const stop = captureMidiNotes(pitches => snapshots.push(pitches))
+  send(0x90, 60, 90)
+  send(0x91, 60, 90)
+  send(0x90, 60, 90, 'two')
+  send(0x90, 60, 0)
+  send(0x81, 60, 0)
+  send(0x90, 64, 90)
+  check('MIDI capture tracks releases by input and channel', snapshots.map(pitches => pitches.join()).join('|') === '60|60,60|60,60,60|60,64')
+  stop()
+  const restart = captureMidiNotes(pitches => snapshots.push(pitches))
+  send(0x80, 60, 0, 'two')
+  send(0x90, 67, 90)
+  check('new MIDI capture excludes notes held across editor sessions', snapshots.at(-1)?.join() === '67')
+  send(0x80, 64, 0)
+  send(0x80, 67, 0)
+  restart()
+  useMidiHw.persist?.setOptions({ storage })
 }
 
 // ── own shortcuts: only free keys, in addition to the layout ──
@@ -762,6 +801,13 @@ check('search by stem name and several words', matchesQuery(stemT, 'vocals midni
   check('grid: snaps when zoomed out, magnetic when zoomed in, free with Alt', snapDrag(2.3, false, 80, 1) === 2 && Math.abs(snapDrag(2.3, false, 1280, 1) - 2.3) < 1e-9
     && snapDrag(2.004, false, 1280, 1) === 2 && snapDrag(2.3, true, 80, 1) === 2.3 && snapDrag(2.3, false, 80, 0) === 2.3)
 }
+
+check('grid display: finer settings return progressively as the time axis zooms in',
+  [20, 40, 80, 160].map(px => visibleGridStep('1/64', px)).join() === '0.5,0.25,0.125,0.0625'
+  && visibleGridStep('1/8', 80) === 0.5 && visibleGridStep('off', 80) === 0)
+check('grid display: triplet thinning preserves triplet positions and lands on whole beats',
+  visibleGridStep('1/16T', 80) === 1 / 6 && visibleGridStep('1/16T', 40) === 1 / 3
+  && visibleGridStep('1/16T', 20) === 1 && visibleGridStep('1/8T', 20) === 1)
 
 // ── plugin search: empty entries do not break the list ──
 check('plugins: null and nameless entries are left out', cleanPlugins([null, { id: 'a', name: 'Dexed' }, { id: 'b' }, 'x', { id: 'c', name: '' }]).map((p) => p.id).join() === 'a' && cleanPlugins(null).length === 0)
@@ -1226,6 +1272,73 @@ check('hardware display: brand colours, dull when idle, warning colour near the 
   duplicateTrack(original, 'empty', true)
   const empty = state().project.tracks[1]
   check('same-settings track keeps routing, not notes or automation', !empty.clips.length && !empty.autoLanes?.length && empty.sends?.[state().project.returns![0].id] === 0.25)
+}
+
+// Older track duplicates can share card IDs. Selection and edits must still be scoped by track.
+{
+  const state = useProjectStore.getState
+  const before = state().project
+  const first: Track = { id: 'first', type: 'chord', name: 'First', color: '#888', volume: 0.8, pan: 0,
+    muted: false, soloed: false, clips: [], regions: [{ id: 'old', beat: 2, duration: 3, title: 'Dm7' }] }
+  const second: Track = { ...first, id: 'second', name: 'Second',
+    regions: [{ id: 'old', beat: 4, duration: 1, title: 'G7' }] }
+  const target: Track = { ...first, id: 'target', name: 'Target', regions: [] }
+  state().loadProject({ ...before, tracks: [first, second, target] }, null)
+  const regionsOn = (id: string) => state().project.tracks.find(track => track.id === id)?.regions ?? []
+  const refs = [first, second].map(track => ({ trackId: track.id, id: 'old' }))
+  state().selectArrangement({ kind: 'regions', regions: refs }, second.id)
+  const copied = copySelection()
+  const pasted = pasteClipboard(8, target.id)
+  const cards = regionsOn(target.id)
+  check('paste here keeps spacing and gives cards new IDs, even with shared legacy IDs', copied && pasted === null
+    && cards.length === 2 && cards[0].beat === 8 && cards[1].beat === 10 && cards[0].duration === 3
+    && cards[1].title === 'G7' && new Set([cards[0].id, cards[1].id, 'old']).size === 3)
+  state().selectArrangement({ kind: 'regions', regions: [refs[1]] }, second.id)
+  const [selected] = selectedArrangementRegions()
+  const edited = writeArrangementRegions([{ ...selected, region: { ...selected.region, title: 'G9' } }])
+  check('editing a legacy card changes only the selected track', edited
+    && regionsOn(second.id)[0]?.title === 'G9' && regionsOn(first.id)[0]?.title === 'Dm7')
+  const deleted = deleteSelection()
+  check('deleting a legacy card leaves the other track intact', deleted
+    && !regionsOn(second.id).length && regionsOn(first.id)[0]?.id === 'old')
+  state().loadProject(before, null)
+}
+
+{
+  const project = { ...useProjectStore.getState().project, bpm: 120, tempoMap: [{ beat: 4, bpm: 180 }],
+    timeSignature: [4, 4] as [number, number], signatures: [{ bar: 1, num: 6, den: 8 }] }
+  const first = countInTiming(project, 0, 1)
+  const compound = countInTiming(project, 4, 3)
+  check('count-in uses the local tempo and meter, including eighth-note beats',
+    first.clicks === 4 && first.interval === 0.5 && compound.clicks === 18 && compound.perBar === 6
+    && near(compound.interval, 1 / 6, 1e-9))
+
+  const midi: Clip = { id: 'trim', startTime: 2, duration: 8, notes: [
+    { id: 'hidden', pitch: 60, startTime: 0, duration: 1, velocity: 90 },
+    { id: 'crossing', pitch: 64, startTime: 1, duration: 3, velocity: 80 },
+    { id: 'end', pitch: 67, startTime: 5, duration: 2, velocity: 70 }
+  ] }
+  const cropped = { ...midi, ...trimClipStart(midi, 4, project, 0.25), duration: 4 }
+  const heard = visibleClipNotes(cropped)
+  check('left and right MIDI trims clip the playback window and keep the underlying note positions',
+    cropped.notes?.length === 3 && cropped.notes.every((n, i) => n.startTime + cropped.startTime === midi.notes![i].startTime + midi.startTime)
+    && heard.map(n => [n.id, n.startTime, n.duration].join(':')).join() === 'crossing:0:2,end:3:1')
+  const saved = parseProject(JSON.stringify({ format: 'ams-project', project: { ...project, tracks: [
+    { id: 'trimTest', type: 'midi', clips: [cropped] }
+  ] } })).tracks[0].clips[0]
+  const restored = { ...saved, ...trimClipStart(saved, 2, project, 0.25), duration: 8 }
+  check('reopening and extending a trimmed MIDI clip restores both ends', JSON.stringify(restored.notes) === JSON.stringify(midi.notes))
+
+  const audio: Clip = { id: 'audioTrim', audioFile: 'source.wav', startTime: 2, duration: 8, offset: 0.25 }
+  for (const clip of [audio, { ...audio, warpBpm: 100, warpMarkers: [{ src: 1, beat: 1.5 }] }]) {
+    const trimmed = { ...clip, ...trimClipStart(clip, 5, project, 0.25) }
+    const back = { ...trimmed, ...trimClipStart(trimmed, 2, project, 0.25) }
+    const mapping = audioClipMapping(clip, project)
+    const sameAudio = near(mapping.sourceAt(4), audioClipMapping(trimmed, project).sourceAt(1), 1e-9)
+    check(`${clip.warpBpm ? 'warped' : 'raw'} audio trim preserves sample timing across a tempo change and can be restored`,
+      sameAudio && near(back.offset ?? 0, clip.offset ?? 0, 1e-9) && back.duration === clip.duration
+      && (!clip.warpBpm || audioClipTempo(trimmed, project) === audioClipTempo(clip, project)))
+  }
 }
 
 console.log(`${passed} passed, ${failed} failed`)

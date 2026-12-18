@@ -3,32 +3,22 @@ import { useUIStore } from '../../stores/ui.store'
 import { nanoid } from 'nanoid'
 import { useProjectStore } from '../../stores/project.store'
 import { useAudioStore } from '../../stores/audio.store'
-import { bufferOf, putBuffer, renderClips, seek, sourceSecPerBeat } from '../../audio/engine'
-import { bpmAt } from '../../audio/timemap'
-import { beatOfSrc, srcOfBeat } from '../../audio/warp'
+import { bufferOf, putBuffer, renderClips, seek } from '../../audio/engine'
+import { barAt } from '../../audio/timemap'
+import { beatOfSrc } from '../../audio/warp'
+import { audioClipMapping, trimClipStart, visibleClipNotes } from '../../audio/clipWindow'
 import { encodeWav } from '../../audio/wav'
 import { api } from '../../lib/api'
-import type { AutoParam, Clip, InsertFx, Note, Project, Track } from '../../types'
+import type { ArrangementRegion, AutoParam, Clip, InsertFx, Note, Project, Track } from '../../types'
+import { deleteArrangementSelection, placeTimelinePoint, regionRef, selectedArrangementRegions, selectedTimelinePoint, writeArrangementRegions, type RegionPlacement, type TimelinePoint } from './arrangementOps'
 import { toggleAutomationLanes } from './studioLayout'
 
 // ── clip <-> file positions (sync and warp markers included) ───────────────────
 
-export function spbSrcOf(clip: Clip, p: Project): number {
-  return sourceSecPerBeat(clip.warpBpm, bpmAt(p, clip.startTime))
-}
-
-// the file second that plays at `local` beats into the clip
-export function srcAt(clip: Clip, p: Project, local: number): number {
-  const spb = spbSrcOf(clip, p)
-  return srcOfBeat(clip.warpMarkers, beatOfSrc(clip.warpMarkers, clip.offset ?? 0, spb) + local, spb)
-}
-
 // how many beats of the file are left after `offset` (the longest the clip can be)
-export function beatsLeft(clip: Clip, p: Project, offset = clip.offset ?? 0): number {
+export function beatsLeft(clip: Clip, p: Project): number {
   const buf = clip.audioFile ? bufferOf(clip.audioFile) : undefined
-  if (!buf) return Infinity
-  const spb = spbSrcOf(clip, p)
-  return beatOfSrc(clip.warpMarkers, buf.duration, spb) - beatOfSrc(clip.warpMarkers, offset, spb)
+  return buf ? audioClipMapping(clip, p).localAt(buf.duration) : Infinity
 }
 
 // ── selection ────────────────────────────────────────────────────────────────
@@ -59,7 +49,7 @@ export function editPianoNotes(action: string): boolean {
   const notes = clip?.notes ?? []
   const ids = new Set(st.selectedNoteIds)
   const paste = action === 'edit.paste'
-  const selected = paste ? noteClipboard : notes.filter(n => ids.has(n.id))
+  const selected = paste ? noteClipboard : clip ? visibleClipNotes(clip).filter(n => ids.has(n.id)) : []
   if (!selected.length) return true
   if (action === 'edit.copy' || action === 'edit.cut') noteClipboard = selected
   if (action === 'edit.copy') return true
@@ -86,10 +76,17 @@ export function editPianoNotes(action: string): boolean {
 export function selectAll(): void {
   if (pianoFocus.active) { window.dispatchEvent(new CustomEvent(PIANO_SELECT_ALL)); return }
   const st = useProjectStore.getState()
+  const track = st.project.tracks.find(t => t.id === st.selectedTrackId)
+  if (track?.type === 'chord' || track?.type === 'notepad') {
+    const regions = (track.regions ?? []).map(region => ({ trackId: track.id, id: region.id }))
+    st.selectArrangement(regions.length ? { kind: 'regions', regions } : null, track.id)
+    return
+  }
   st.selectClips(st.project.tracks.flatMap((t) => t.clips.map((c) => c.id)))
 }
 
 export function deleteSelection(): boolean {
+  if (deleteArrangementSelection()) return true
   const sel = selectedClips()
   if (!sel.length) return false
   useProjectStore.getState().removeClips(sel.map((x) => x.clip.id))
@@ -99,7 +96,11 @@ export function deleteSelection(): boolean {
 // ── clipboard: Ctrl+C / Ctrl+X / Ctrl+V (Ableton and Cubase) ─────────────────
 
 interface Copied { trackId: string; audio: boolean; clip: Omit<Clip, 'id'>; rel: number }
-let clipboard: { items: Copied[]; length: number } | null = null
+interface CopiedRegion { trackId: string; type: Track['type']; region: ArrangementRegion }
+let clipboard: { kind: 'clips'; items: Copied[]; length: number }
+  | { kind: 'regions'; items: CopiedRegion[]; length: number; start: number }
+  | { kind: 'point'; point: TimelinePoint }
+  | null = null
 
 const AUDIO_TRACKS: Track['type'][] = ['audio', 'vocal', 'instrument']
 const fits = (t: Track, audio: boolean): boolean => audio ? AUDIO_TRACKS.includes(t.type) : ['midi', 'instrument', 'vocal'].includes(t.type)
@@ -115,10 +116,20 @@ function snapshot(sel: Array<{ track: Track; clip: Clip }>): { items: Copied[]; 
 }
 
 export function copySelection(): boolean {
+  const regions = selectedArrangementRegions()
+  if (regions.length) {
+    clipboard = { kind: 'regions', ...snapshotRegions(regions) }
+    return true
+  }
+  const point = selectedTimelinePoint()
+  if (point) {
+    clipboard = { kind: 'point', point }
+    return true
+  }
   const sel = selectedClips()
   if (!sel.length) return false
   const { items, length } = snapshot(sel)
-  clipboard = { items, length }
+  clipboard = { kind: 'clips', items, length }
   return true
 }
 
@@ -129,7 +140,37 @@ export function cutSelection(): boolean {
 }
 
 export function hasClipboard(): boolean {
-  return !!clipboard?.items.length
+  return clipboard !== null
+}
+
+export function canPasteArrangementRegions(type: Track['type']): boolean {
+  return clipboard?.kind === 'regions' && clipboard.items.every(item => item.type === type)
+}
+
+function snapshotRegions(regions: RegionPlacement[]): { items: CopiedRegion[]; length: number; start: number } {
+  const { project } = useProjectStore.getState()
+  const start = Math.min(...regions.map(({ region }) => region.beat))
+  const end = Math.max(...regions.map(({ region }) => region.beat + region.duration))
+  const items = regions.map(({ trackId, region }) =>
+    ({ trackId, region: { ...region }, type: project.tracks.find(t => t.id === trackId)!.type }))
+  return { items, length: end - start, start }
+}
+
+function placeRegionCopies(items: CopiedRegion[], offset: number, targetTrack?: Track): boolean {
+  const st = useProjectStore.getState()
+  const tracks = st.project.tracks
+  const copies: RegionPlacement[] = []
+  for (const item of items) {
+    const target = (targetTrack?.type === item.type ? targetTrack : undefined)
+      ?? tracks.find(track => track.id === item.trackId && track.type === item.type)
+      ?? tracks.find(track => track.type === item.type)
+    if (!target) return false
+    copies.push({ trackId: target.id, region: { ...item.region, id: nanoid(), beat: item.region.beat + offset } })
+  }
+  if (!writeArrangementRegions(copies)) return false
+  const focus = copies.find(copy => copy.trackId === st.selectedTrackId) ?? copies[0]
+  st.selectArrangement({ kind: 'regions', regions: copies.map(regionRef) }, focus.trackId)
+  return true
 }
 
 // Puts copies at `at`. Clips from one track go onto the selected track when it can hold them (Ableton),
@@ -162,9 +203,27 @@ function placeCopies(items: Copied[], at: number, preferSelected: boolean): stri
 
 // Ctrl+V: at the playhead. The playhead then moves to the end of what was pasted, so pressing Ctrl+V again
 // puts the next copy right behind it (a loop pasted several times plays on without a gap).
-export function pasteClipboard(): string | null {
-  if (!clipboard?.items.length) return 'Nothing copied yet: select clips and press Ctrl+C.'
-  const at = useAudioStore.getState().currentBeat
+export function pasteClipboard(at = useAudioStore.getState().currentBeat, destinationTrackId?: string): string | null {
+  if (!clipboard) return 'Nothing copied yet. Select an item in the timeline and press Ctrl+C.'
+  if (clipboard.kind === 'point') {
+    const point = clipboard.point
+    const position = point.kind === 'tempo' ? at : barAt(useProjectStore.getState().project, at).index
+    placeTimelinePoint(point, position, 'paste')
+    return null
+  }
+  if (clipboard.kind === 'regions') {
+    const { items, start, length } = clipboard
+    const { project, selectedTrackId } = useProjectStore.getState()
+    const [first] = items
+    const fromOneTrack = items.every(item => item.trackId === first.trackId)
+    const targetId = destinationTrackId ?? (fromOneTrack ? selectedTrackId : null)
+    const target = project.tracks.find(track => track.id === targetId)
+    const missingTrack = 'Add a matching chord or notes track before pasting these cards.'
+    if (destinationTrackId && (!target || !canPasteArrangementRegions(target.type))) return missingTrack
+    if (!placeRegionCopies(items, at - start, target)) return missingTrack
+    if (!destinationTrackId && !useAudioStore.getState().isPlaying) seek(at + length)
+    return null
+  }
   const ids = placeCopies(clipboard.items, at, true)
   if (!ids.length) return 'There is no track here that can take these clips (audio clips need an audio track, MIDI clips a MIDI track).'
   if (!useAudioStore.getState().isPlaying) seek(at + clipboard.length)
@@ -197,6 +256,7 @@ export function duplicateTrack(track: Track, name: string, settingsOnly = false)
   copy.fx?.forEach(allocate); copy.midiFx?.forEach(allocate)
   if (settingsOnly) {
     copy.clips = []; copy.takes = []; copy.showTakes = false
+    delete copy.regions
     copy.automation = {}; copy.autoLanes = []; copy.autoMin = []; copy.showAutomation = null
     copy.soloed = false; copy.muted = false
   } else {
@@ -206,6 +266,7 @@ export function duplicateTrack(track: Track, name: string, settingsOnly = false)
     if (copy.showAutomation) copy.showAutomation = remap(copy.showAutomation)
     const renew = (clip: Clip): void => { clip.id = nanoid(); clip.notes?.forEach(n => { n.id = nanoid() }) }
     copy.clips.forEach(renew)
+    copy.regions?.forEach(region => { region.id = nanoid() })
     copy.takes?.forEach(lane => { lane.id = nanoid(); lane.clips.forEach(renew) })
   }
   tracks.splice(index + 1, 0, copy)
@@ -214,6 +275,11 @@ export function duplicateTrack(track: Track, name: string, settingsOnly = false)
 
 // Ctrl+D with several clips: copies of all of them right after the selection (the clipboard is not touched)
 export function duplicateSelection(): boolean {
+  const regions = selectedArrangementRegions()
+  if (regions.length) {
+    const { items, length } = snapshotRegions(regions)
+    return placeRegionCopies(items, length)
+  }
   const sel = selectedClips()
   if (!sel.length) return false
   const { items, length, start } = snapshot(sel)
@@ -296,7 +362,7 @@ export async function consolidate(): Promise<string | null> {
   const to = Math.max(...clips.map((c) => c.startTime + c.duration))
   const st = useProjectStore.getState()
   if (clips.every((c) => !c.audioFile)) {
-    const notes: Note[] = clips.flatMap((c) => (c.notes ?? []).map((n) => ({ ...n, id: nanoid(), startTime: n.startTime + c.startTime - from })))
+    const notes: Note[] = clips.flatMap((c) => visibleClipNotes(c).map((n) => ({ ...n, id: nanoid(), startTime: n.startTime + c.startTime - from })))
     st.removeClips(clips.map((c) => c.id))
     st.addClip(trackId, { startTime: from, duration: to - from, notes, name: 'MIDI clip' })
     return null
@@ -328,11 +394,10 @@ export function crossfade(lengthBeats = 0.5): string | null {
   if (gap > 0.01) return 'The two clips do not touch: move them together first.'
   if (gap < -0.01) return null                                 // they overlap already: the crossfade is there
   // pull the start of the selected clip back into the clip before (if the file has sound there) ...
-  const spb = spbSrcOf(clip, p)
-  const room = (clip.offset ?? 0) / spb
+  const room = Math.min(clip.startTime, -audioClipMapping(clip, p).localAt(0))
   const st = useProjectStore.getState()
   if (room >= lengthBeats - 1e-6 && !clip.warpMarkers?.length) {
-    st.updateClip(track.id, clip.id, { startTime: clip.startTime - lengthBeats, duration: clip.duration + lengthBeats, offset: (clip.offset ?? 0) - lengthBeats * spb })
+    st.updateClip(track.id, clip.id, trimClipStart(clip, clip.startTime - lengthBeats, p, 0))
     return null
   }
   // ... or stretch the end of the clip before into this one
@@ -365,9 +430,7 @@ export function stemFile(stem: string, tempPath: string, kept: Array<{ stem?: st
 // The transcription engine returns seconds in the original file. Map both ends
 // through the same warp curve used by playback, then trim to the visible region.
 export function notesForRegion(clip: Clip, p: Project, source: Omit<Note, 'id'>[]): Note[] {
-  const spb = spbSrcOf(clip, p)
-  const offset = beatOfSrc(clip.warpMarkers, clip.offset ?? 0, spb)
-  const local = (sec: number): number => beatOfSrc(clip.warpMarkers, sec, spb) - offset
+  const { localAt: local } = audioClipMapping(clip, p)
   return source.flatMap(n => {
     const startTime = Math.max(0, local(n.startTime))
     const end = Math.min(clip.duration, local(n.startTime + n.duration))
@@ -446,7 +509,7 @@ export async function splitIntoStems(trackId: string, clipId: string, onProgress
 // warp markers: put one at a file second, keeping the timing where it is
 export function addWarpMarker(trackId: string, clip: Clip, src: number): void {
   const p = useProjectStore.getState().project
-  const spb = spbSrcOf(clip, p)
+  const { sourceSecondsPerBeat: spb } = audioClipMapping(clip, p)
   const beat = beatOfSrc(clip.warpMarkers, src, spb)
   const markers = [...(clip.warpMarkers ?? []).filter((m) => Math.abs(m.src - src) > 0.01), { src, beat }].sort((a, b) => a.src - b.src)
   useProjectStore.getState().updateClip(trackId, clip.id, { warpMarkers: markers })

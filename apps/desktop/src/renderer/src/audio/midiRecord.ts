@@ -3,14 +3,15 @@
 import { useProjectStore } from '../stores/project.store'
 import { useAudioStore } from '../stores/audio.store'
 import { useUIStore } from '../stores/ui.store'
-import { currentBeat, isPlaying, onTransportStop, play, previewNote, releaseNote, setRecordingClip, startRecording } from './engine'
+import { currentBeat, isPlaying, onTransportStop, pause, play, previewNote, recordingHasStarted, releaseNote, setRecordingClip, startRecording } from './engine'
+import { barAt, countInBars } from './timemap'
 import type { Track } from '../types'
 import { pianoFocus } from '../components/timeline/studioOps'
 import { armedTrack, canRecordAudio } from './recInput'
 
 const NOTE_TRACKS: Track['type'][] = ['midi', 'instrument', 'vocal']
 
-let rec: { trackId: string; clipId: string; held: Map<number, { beat: number; velocity: number }> } | null = null
+let rec: { projectId: string; trackId: string; clipId?: string; startBeat: number; held: Map<number, { beat: number; velocity: number }> } | null = null
 
 export const isMidiRecording = (): boolean => rec !== null
 
@@ -44,22 +45,20 @@ export async function startMidiRecording(): Promise<string | null> {
     track = useProjectStore.getState().project.tracks.at(-1)!
     useProjectStore.getState().selectTrack(track.id)
   }
-  const perBar = st.project.timeSignature?.[0] ?? 4
   const at = isPlaying() ? currentBeat() : useAudioStore.getState().currentBeat
-  // the selected clip if the playhead is inside it, else a new clip from the bar the playhead is in
   const sel = track.clips.find((c) => c.id === st.selectedClipId && !c.audioFile && at >= c.startTime && at < c.startTime + c.duration)
-  let clipId = sel?.id
-  if (!clipId) {
-    const start = Math.floor(at / perBar) * perBar
-    useProjectStore.getState().addClip(track.id, { startTime: start, duration: perBar, notes: [], name: 'Recorded MIDI' })
-    clipId = useProjectStore.getState().project.tracks.find((t) => t.id === track!.id)!.clips.at(-1)!.id
-  }
-  setRecordingClip(clipId)
-  useProjectStore.getState().selectClip(clipId)
-  rec = { trackId: track.id, clipId, held: new Map() }
+  const session = { projectId: st.project.id, trackId: track.id, clipId: sel?.id, startBeat: at, held: new Map() }
+  setRecordingClip(sel?.id ?? null)
+  useProjectStore.getState().selectTrack(track.id)
+  rec = session
   useAudioStore.setState({ isRecording: true })
   void connectMidiKeyboards()
-  if (!isPlaying()) await play()
+  try {
+    if (!isPlaying()) await play(countInBars(st.project.countIn))
+  } catch {
+    if (rec === session) pause()
+    return 'Could not start MIDI recording.'
+  }
   return null
 }
 
@@ -76,16 +75,26 @@ onTransportStop(stopMidiRecording)
 /** A key goes down (Piano Roll keyboard, MIDI keyboard): it sounds, and while recording it starts a note. */
 export function noteOn(pitch: number, velocity = 100): void {
   const st = useProjectStore.getState()
-  const track = rec ? st.project.tracks.find((t) => t.id === rec!.trackId) : noteTrack()
+  const session = rec
+  const track = session ? st.project.tracks.find((t) => t.id === session.trackId) : noteTrack()
   void previewNote(pitch, velocity, track, !!track?.instrument?.vst)
-  if (rec && isPlaying()) rec.held.set(pitch, { beat: currentBeat(), velocity })
+  if (!track || !session || st.project.id !== session.projectId || !recordingHasStarted()) return
+  if (!session.clipId) {
+    const bar = barAt(st.project, session.startBeat)
+    st.addClip(track.id, { startTime: bar.beat, duration: bar.length, notes: [], name: 'Recorded MIDI' })
+    session.clipId = useProjectStore.getState().project.tracks.find(t => t.id === track.id)?.clips.at(-1)?.id
+    setRecordingClip(session.clipId ?? null)
+    st.selectTrack(track.id)
+    st.selectClip(session.clipId ?? null)
+  }
+  session.held.set(pitch, { beat: currentBeat(), velocity })
 }
 
 /** The key comes up: while recording, the note is written into the clip (which grows bar by bar if needed). */
 export function noteOff(pitch: number): void {
   const st0 = useProjectStore.getState()
   releaseNote(pitch, rec ? st0.project.tracks.find((t) => t.id === rec!.trackId) : noteTrack())
-  if (!rec) return
+  if (!rec?.clipId || st0.project.id !== rec.projectId) return
   const h = rec.held.get(pitch)
   if (!h) return
   rec.held.delete(pitch)
@@ -96,9 +105,10 @@ export function noteOff(pitch: number): void {
   const startTime = Math.max(0, h.beat - clip.startTime)
   const duration = Math.max(0.0625, end - h.beat)
   st.addNote(rec.trackId, rec.clipId, { pitch, startTime, duration, velocity: h.velocity })
-  const perBar = st.project.timeSignature?.[0] ?? 4
-  const need = Math.ceil((startTime + duration) / perBar) * perBar
-  if (need > clip.duration) st.updateClip(rec.trackId, rec.clipId, { duration: need })
+  if (startTime + duration > clip.duration) {
+    const bar = barAt(st.project, clip.startTime + startTime + duration - 1e-6)
+    st.updateClip(rec.trackId, rec.clipId, { duration: bar.beat + bar.length - clip.startTime })
+  }
 }
 
 // ── MIDI keyboards: see midi/hardware.ts (Settings → MIDI) ──────────────────────
