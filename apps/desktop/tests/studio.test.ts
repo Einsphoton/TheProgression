@@ -3,6 +3,7 @@
 // Run: pnpm --filter ai-music-studio-desktop test   (bundled with esbuild, run with node)
 import { barAt, bars, beatAtBar, beatToSec, bpmAt, countInTiming, formatPosition, isDownbeat, secToBeat } from '../src/renderer/src/audio/timemap'
 import { audioClipMapping, audioClipTempo, trimClipStart, visibleClipNotes } from '../src/renderer/src/audio/clipWindow'
+import { midiBeatAtTime, midiEventAudioTime } from '../src/renderer/src/audio/midiTiming'
 import { applyGain, lowShare, mixTracks, peakScan, sumParts } from '../src/renderer/src/audio/dsp/kernels'
 import { valueAt } from '../src/renderer/src/audio/automation'
 import { beatOfSrc, srcOfBeat, validMarkers, warpSegments } from '../src/renderer/src/audio/warp'
@@ -23,6 +24,7 @@ import { quantizeSelection } from '../src/renderer/src/edit/quantize'
 import { CHORD_QUALITIES, chordPreviewNotes, formatChordSymbol, readChordSymbol, recognizeChord } from '../src/renderer/src/edit/chordSymbols'
 import { captureMidiNotes, onMessage, useMidiHw } from '../src/renderer/src/midi/hardware'
 import { snapDrag, visibleGridStep } from '../src/renderer/src/edit/grid'
+import { anchoredScroll, zoomAcrossRows, scrollZoomAxis, wheelZoomAmount } from '../src/renderer/src/edit/zoomGeometry'
 import { armedTrack, inputChannel, pickInput } from '../src/renderer/src/audio/recInput'
 import { minMax } from '../src/renderer/src/audio/wave'
 import { applyDeltas, lowShare, roleOf, suggest as mixSuggest, type TrackStat } from '../src/renderer/src/audio/mixAssist'
@@ -795,6 +797,21 @@ check('search by stem name and several words', matchesQuery(stemT, 'vocals midni
     && matchesQuery(a, '', 'all', ['funk', 'DEMO']) && !matchesQuery(b, '', 'all', ['funk']) && tagCounts([a, b]).length === 3)
 }
 
+// ── editor zoom anchors ──
+check('zoom: mouse stays at the same beat with a horizontal scroll offset',
+  anchoredScroll(120, 80, 1, 1.5) === 220 && anchoredScroll(220, 80, 1.5, 1) === 120)
+check('zoom: a fixed-height automation lane stays under the pointer between resized tracks',
+  zoomAcrossRows(60, 25, [0, 72, 112, 184], [0, 144, 184, 328]) === 132)
+check('zoom: return tracks below the resized rows translate without stretching',
+  zoomAcrossRows(165, 40, [0, 72, 112, 184], [0, 144, 184, 328]) === 309)
+check('zoom: a bottom-aligned piano grid anchors through the transition from fitted to scrollable',
+  anchoredScroll(0, 150, 1, 2, { before: 80, after: 0 }) === 0 &&
+  anchoredScroll(0, 290, 1, 2, { before: 80, after: 0 }) === 130 &&
+  anchoredScroll(130, 290, 2, 1, { before: 0, after: 80 }) === 0)
+check('zoom: directional scrolling picks the dominant axis and pinch deltas have bounded gain',
+  scrollZoomAxis(20, -10) === 'x' && scrollZoomAxis(-8, 18) === 'y' &&
+  wheelZoomAmount(-1000, 0, true) === 0.35 && wheelZoomAmount(1, 1, true) === -0.16)
+
 // ── magnetic grid when zoomed in ──
 {
   // grid 1/4 (1 beat): zoomed out (80 px per beat) it always snaps; zoomed in (1280 px) only within 8 px of a line
@@ -1312,6 +1329,22 @@ check('hardware display: brand colours, dull when idle, warning colour near the 
   check('count-in uses the local tempo and meter, including eighth-note beats',
     first.clicks === 4 && first.interval === 0.5 && compound.clicks === 18 && compound.perBar === 6
     && near(compound.interval, 1 / 6, 1e-9))
+
+  const clock = { currentTime: 10.09, baseLatency: 0.01, outputLatency: 0.02,
+    getOutputTimestamp: () => ({ contextTime: 10.026, performanceTime: 1000 }) }
+  const previous = { when: 8, beat: 0, project }
+  const next = { when: 10, beat: 0, project }
+  const keyDown = midiEventAudioTime(clock, 970, 1040, true)
+  const keyUp = midiEventAudioTime(clock, 1010, 1040, true)
+  check('MIDI uses the event timestamp and output clock, even when the renderer already looped',
+    near(midiBeatAtTime(keyDown, next, previous) ?? -1, 3.98) && near(midiBeatAtTime(keyUp, next, previous) ?? -1, 0.06))
+  check('MIDI drops events from count-in and uses the tempo map on both sides of a tempo change',
+    midiBeatAtTime(keyDown, next, null) === null && midiBeatAtTime(10, next, null) === 0
+    && near(midiBeatAtTime(10.1, previous, null) ?? -1, 4.3))
+  check('MIDI falls back to reported output latency when the browser timestamp is uninitialized',
+    near(midiEventAudioTime({ ...clock, getOutputTimestamp: () => ({ contextTime: 0, performanceTime: 0 }) }, 1020, 1040, true), 10.034))
+  check('MIDI bypasses the browser output timestamp when routing audio through the plugin host',
+    near(midiEventAudioTime(clock, 1020, 1040, false), 10.064))
 
   const midi: Clip = { id: 'trim', startTime: 2, duration: 8, notes: [
     { id: 'hidden', pitch: 60, startTime: 0, duration: 1, velocity: 90 },

@@ -15,6 +15,7 @@ import { playSampleNote, preparePreset, prepareSounds, presetFor, programOf, roo
 import { encodeWav, peakOf } from './wav'
 import { MAX_STRETCH_SECONDS, stretchBuffer } from './stretch'
 import { beatToSec, bpmAt, countInBars, countInTiming, isDownbeat, secToBeat, tempoPoints } from './timemap'
+import { midiBeatAtTime, midiEventAudioTime, type MidiPlaybackAnchor } from './midiTiming'
 import { fxParamOf, hasAutomation, paramEvents, scheduleLane } from './automation'
 import { makeEffect, makeInsert } from './fx'
 import { applyOutput, audioSettings, outputBus, contextOptions, inputConstraints, onAudioSettings, stopTests } from './output'
@@ -674,6 +675,7 @@ let restartTimer = 0
 let lastSignature = ''
 // the next pass of the loop, already scheduled to start at `when`
 let pendingLoop: { when: number; beat: number; sched: Scheduled; project: Project } | null = null
+let previousMidiLoop: MidiPlaybackAnchor | null = null
 // the project as it was scheduled: the playing position is counted in ITS tempo. After a tempo change the sound keeps
 // playing in the old tempo until the new one is ready; counting with the new tempo made the song jump.
 let playProject: Project | null = null
@@ -762,6 +764,7 @@ export function isPlaying(): boolean {
 
 function commitLoop(): void {
   if (!pendingLoop || !ctx || ctx.currentTime < pendingLoop.when) return
+  if (playProject) previousMidiLoop = { when: startCtxTime, beat: startBeat, project: playProject }
   current = pendingLoop.sched
   stopScheduledMonitors(current)
   startCtxTime = pendingLoop.when
@@ -777,6 +780,13 @@ export function currentBeat(): number {
   const p = playProject ?? useProjectStore.getState().project
   // the first moments after play (and the count-in) lie before the scheduled start: never report an earlier beat
   return secToBeat(p, beatToSec(p, startBeat) + Math.max(0, ctx.currentTime - startCtxTime))
+}
+
+export function midiRecordBeat(eventTime = performance.now()): number | null {
+  if (!playing || !ctx || !playProject) return null
+  commitLoop()
+  const time = midiEventAudioTime(ctx, eventTime, performance.now(), audioSettings().driver !== 'asio')
+  return midiBeatAtTime(time, { when: startCtxTime, beat: startBeat, project: playProject }, previousMidiLoop)
 }
 
 export function activeLoop(p: Project): { start: number; end: number } | null {
@@ -858,6 +868,7 @@ async function startAt(beat: number, countInBars = 0): Promise<void> {
   current = scheduleProject(c, master!, latest, beat, when, { buses, untilBeat: loop && beat < loop.end ? loop.end : undefined })
   stopScheduledMonitors(current)
   pendingLoop = null
+  previousMidiLoop = null
   startCtxTime = when
   startBeat = beat
   playProject = latest
@@ -940,6 +951,7 @@ function halt(): void {
   pendingLoop?.sched.stop()
   current = null
   pendingLoop = null
+  previousMidiLoop = null
   playing = false
 }
 
@@ -1322,8 +1334,9 @@ export async function previewNote(pitch: number, velocity = 100, track?: Track, 
   }
   if (hold && track?.instrument?.vst) return
   const bus = strip?.bus ?? buses!.input
-  if (preset) playSampleNote(c, bus, preset, pitch, velocity, c.currentTime + 0.01, 0.6)
-  else playSynthNote(c, bus, pitch, velocity, c.currentTime + 0.01, 0.35, track ? timbreOf(track) : 'soft')
+  const now = c.currentTime
+  if (preset) playSampleNote(c, bus, preset, pitch, velocity, now, 0.6)
+  else playSynthNote(c, bus, pitch, velocity, now, 0.35, track ? timbreOf(track) : 'soft')
 }
 
 /** the key of a held note comes up (only instruments hold notes; the built-in synth plays a short note) */

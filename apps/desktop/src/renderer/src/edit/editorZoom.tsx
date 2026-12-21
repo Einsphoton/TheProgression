@@ -1,34 +1,66 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react'
+import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react'
 import { tr } from '../i18n/tr'
+import { otherZoomAxis, scrollZoomAxis, wheelZoomAmount, type ZoomAxis } from './zoomGeometry'
 
-type Axis = 'x' | 'y'
+interface ZoomOptions {
+  pinchAxis: ZoomAxis
+  left?: number
+  top?: number
+  bottom?: number
+  change: (axis: ZoomAxis, factor: number, anchor: number, scroll: number) => number | undefined
+}
 
-export function useEditorZoom(
-  ref: RefObject<HTMLDivElement>,
-  change: (axis: Axis, factor: number, at: number) => number | undefined,
-  insetX = 0,
-  insetY = 0,
-  verticalPinch = false
-): (axis: Axis, factor: number) => void {
-  const next = useRef<Partial<Record<Axis, number>>>({})
-  const changeRef = useRef(change)
+interface Gesture {
+  pinch: boolean
+  axis: ZoomAxis
+  anchor: number
+  last: number
+}
+
+const GESTURE_PAUSE_MS = 160
+
+export function useEditorZoom(viewport: RefObject<HTMLDivElement>, options: ZoomOptions): {
+  bindZoomSurface: (node: HTMLDivElement | null) => void
+  zoomAt: (axis: ZoomAxis, factor: number) => void
+} {
+  const settings = useRef(options)
+  const surface = useRef<HTMLDivElement | null>(null)
   const shiftHeld = useRef(false)
-  const apply = (axis: Axis, factor: number, anchor: number): void => {
-    const offset = changeRef.current(axis, factor, anchor)
-    if (offset !== undefined) next.current[axis] = offset
-  }
-  useLayoutEffect(() => {
-    changeRef.current = change
-    const el = ref.current
+  const gesture = useRef<Gesture | null>(null)
+  const frame = useRef<number>()
+  const deltas = useRef(new Map<ZoomAxis, { amount: number; anchor: number }>())
+  const offsets = useRef<Partial<Record<ZoomAxis, number>>>({})
+  const rounding = useRef<Partial<Record<ZoomAxis, { actual: number; error: number }>>>({})
+
+  const apply = useCallback((axis: ZoomAxis, factor: number, anchor: number): void => {
+    const el = viewport.current
     if (!el) return
-    const { x, y } = next.current
-    next.current = {}
-    if (x !== undefined) el.scrollLeft = x
-    if (y !== undefined) el.scrollTop = y
+    const actual = axis === 'x' ? el.scrollLeft : el.scrollTop
+    const previous = rounding.current[axis]
+    const scroll = offsets.current[axis] ?? (actual + (previous?.actual === actual ? previous.error : 0))
+    const offset = settings.current.change(axis, factor, anchor, scroll)
+    if (offset !== undefined) offsets.current[axis] = offset
+  }, [viewport])
+
+  useLayoutEffect(() => {
+    settings.current = options
+    const el = viewport.current
+    if (!el) return
+    const { x, y } = offsets.current
+    offsets.current = {}
+    if (x !== undefined) {
+      el.scrollLeft = x
+      rounding.current.x = { actual: el.scrollLeft, error: Math.abs(x - el.scrollLeft) < 1 ? x - el.scrollLeft : 0 }
+    }
+    if (y !== undefined) {
+      el.scrollTop = y
+      rounding.current.y = { actual: el.scrollTop, error: Math.abs(y - el.scrollTop) < 1 ? y - el.scrollTop : 0 }
+    }
   })
+
   useLayoutEffect(() => {
     const modifiers = (e: KeyboardEvent): void => { shiftHeld.current = e.shiftKey }
-    const reset = (): void => { shiftHeld.current = false }
+    const reset = (): void => { shiftHeld.current = false; gesture.current = null }
     window.addEventListener('keydown', modifiers, true)
     window.addEventListener('keyup', modifiers, true)
     window.addEventListener('blur', reset)
@@ -38,44 +70,74 @@ export function useEditorZoom(
       window.removeEventListener('blur', reset)
     }
   }, [])
-  useLayoutEffect(() => {
-    const el = ref.current
+
+  const wheel = useCallback((e: WheelEvent): void => {
+    const pinch = e.ctrlKey
+    if (!pinch && !e.altKey) { gesture.current = null; rounding.current = {}; return }
+    const el = viewport.current
+    const mode = e.deltaMode
+    const { deltaX, deltaY } = e
     if (!el) return
-    const pending = new Map<Axis, { factor: number; anchor: number }>()
-    let frame: number | undefined
-    const flush = (): void => {
-      frame = undefined
-      for (const [axis, { factor, anchor }] of pending) apply(axis, factor, anchor)
-      pending.clear()
+    if (!deltaX && !deltaY) {
+      gesture.current = null
+      return
     }
-    const wheel = (e: WheelEvent): void => {
-      if (!(e.ctrlKey || e.altKey)) return
-      const mode = e.deltaMode
-      const delta = e.deltaY || e.deltaX
-      if (!delta) return
-      if (e.cancelable) e.preventDefault()
+    if (e.cancelable) e.preventDefault()
+
+    const alternate = pinch && (e.shiftKey || shiftHeld.current || e.altKey)
+    const now = performance.now()
+    let active = gesture.current
+    if (!active || active.pinch !== pinch || now - active.last > GESTURE_PAUSE_MS) {
+      const { pinchAxis, left = 0, top = 0, bottom = 0 } = settings.current
+      const hint = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-zoom-axis]')?.dataset.zoomAxis : undefined
+      const primary = hint === 'x' || hint === 'y' ? hint : pinchAxis
+      const axis = pinch ? (alternate ? otherZoomAxis(primary) : primary) : scrollZoomAxis(deltaX, deltaY)
       const rect = el.getBoundingClientRect()
-      const x = e.clientX - rect.left - insetX
-      const y = e.clientY - rect.top - insetY
-      // Chromium delivers trackpad pinch as Ctrl+wheel with a scalar amount and can omit Shift.
-      const vertical = e.altKey || e.shiftKey || shiftHeld.current || verticalPinch || x < 0
-      const axis = vertical ? 'y' : 'x'
-      const sensitivity = mode === 1 ? 0.08 : mode === 2 ? 0.22 : 0.012
-      const factor = Math.exp(Math.min(0.3, Math.max(-0.3, -delta * sensitivity)))
-      pending.set(axis, { factor: factor * (pending.get(axis)?.factor ?? 1), anchor: Math.max(0, vertical ? y : x) })
-      frame ??= requestAnimationFrame(flush)
+      const local = axis === 'x' ? e.clientX - rect.left - left : e.clientY - rect.top - top
+      const extent = axis === 'x' ? el.clientWidth - left : el.clientHeight - top - bottom
+      active = { pinch, axis, anchor: Math.max(0, Math.min(extent, local)), last: now }
+      gesture.current = active
     }
-    el.addEventListener('wheel', wheel, { capture: true, passive: false })
-    return () => {
-      el.removeEventListener('wheel', wheel, true)
-      if (frame !== undefined) cancelAnimationFrame(frame)
-    }
-  }, [ref, insetX, insetY, verticalPinch])
-  return (axis, factor) => {
-    const el = ref.current
+    active.last = now
+    // Chromium exposes the trackpad pinch as Ctrl+wheel with one scalar delta.
+    const delta = pinch ? deltaY || deltaX : active.axis === 'x' ? deltaX : deltaY
+    if (!delta) return
+    const queued = deltas.current.get(active.axis)
+    deltas.current.set(active.axis, { amount: (queued?.amount ?? 0) + wheelZoomAmount(delta, mode, pinch), anchor: active.anchor })
+    frame.current ??= requestAnimationFrame(() => {
+      frame.current = undefined
+      for (const [axis, { amount, anchor }] of deltas.current) apply(axis, Math.exp(amount), anchor)
+      deltas.current.clear()
+    })
+  }, [apply, viewport])
+
+  const bindZoomSurface = useCallback((node: HTMLDivElement | null): void => {
+    surface.current?.removeEventListener('wheel', wheel, true)
+    if (frame.current !== undefined) cancelAnimationFrame(frame.current)
+    frame.current = undefined
+    deltas.current.clear()
+    offsets.current = {}
+    gesture.current = null
+    rounding.current = {}
+    surface.current = node
+    node?.addEventListener('wheel', wheel, { capture: true, passive: false })
+  }, [wheel])
+
+  const zoomAt = (axis: ZoomAxis, factor: number): void => {
+    const el = viewport.current
     if (!el) return
-    apply(axis, factor, Math.max(0, axis === 'x' ? (el.clientWidth - insetX) / 2 : (el.clientHeight - insetY) / 2))
+    const { left = 0, top = 0, bottom = 0 } = settings.current
+    apply(axis, factor, Math.max(0, axis === 'x' ? (el.clientWidth - left) / 2 : (el.clientHeight - top - bottom) / 2))
   }
+  return { bindZoomSurface, zoomAt }
+}
+
+export function PinchAxisButton({ axis, onClick }: { axis: ZoomAxis; onClick: () => void }): JSX.Element {
+  const label = tr(axis === 'x' ? 'Pinch zoom axis: horizontal' : 'Pinch zoom axis: vertical')
+  return <button type="button" className="btn btn-ghost pinch-axis" aria-label={label} onClick={onClick}
+    title={label + ' · ' + tr('Click or Shift + pinch to switch axes')}>
+    {tr('Pinch')} <span aria-hidden="true">{axis === 'x' ? '↔' : '↕'}</span>
+  </button>
 }
 
 export function ZoomSlider({ value, min, max, label, axis, set }: {
@@ -83,11 +145,11 @@ export function ZoomSlider({ value, min, max, label, axis, set }: {
   min: number
   max: number
   label: string
-  axis: 'x' | 'y'
+  axis: ZoomAxis
   set: (value: number) => void
 }): JSX.Element {
   return (
-    <label className="editor-zoom" title={`${tr(label)} · ${tr(axis === 'x' ? 'Pinch or Ctrl + scroll' : 'Option + two-finger scroll')}`}>
+    <label className="editor-zoom" title={tr(label) + ' · ' + tr(axis === 'x' ? 'Option + two-finger scroll sideways' : 'Option + two-finger scroll up or down')}>
       <span aria-hidden="true">{axis === 'x' ? '↔' : '↕'}</span>
       <input type="range" aria-label={tr(label)} min={min} max={max} step="any"
         value={value} onChange={e => set(e.currentTarget.valueAsNumber)} onDoubleClick={() => set(1)} />

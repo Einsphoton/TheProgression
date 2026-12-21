@@ -3,7 +3,7 @@
 import { useProjectStore } from '../stores/project.store'
 import { useAudioStore } from '../stores/audio.store'
 import { useUIStore } from '../stores/ui.store'
-import { currentBeat, isPlaying, onTransportStop, pause, play, previewNote, recordingHasStarted, releaseNote, setRecordingClip, startRecording } from './engine'
+import { isPlaying, midiRecordBeat, onTransportStop, pause, play, previewNote, releaseNote, setRecordingClip, startRecording } from './engine'
 import { barAt, countInBars } from './timemap'
 import type { Track } from '../types'
 import { pianoFocus } from '../components/timeline/studioOps'
@@ -45,7 +45,7 @@ export async function startMidiRecording(): Promise<string | null> {
     track = useProjectStore.getState().project.tracks.at(-1)!
     useProjectStore.getState().selectTrack(track.id)
   }
-  const at = isPlaying() ? currentBeat() : useAudioStore.getState().currentBeat
+  const at = midiRecordBeat() ?? useAudioStore.getState().currentBeat
   const sel = track.clips.find((c) => c.id === st.selectedClipId && !c.audioFile && at >= c.startTime && at < c.startTime + c.duration)
   const session = { projectId: st.project.id, trackId: track.id, clipId: sel?.id, startBeat: at, held: new Map() }
   setRecordingClip(sel?.id ?? null)
@@ -73,26 +73,28 @@ export function stopMidiRecording(): void {
 onTransportStop(stopMidiRecording)
 
 /** A key goes down (Piano Roll keyboard, MIDI keyboard): it sounds, and while recording it starts a note. */
-export function noteOn(pitch: number, velocity = 100): void {
+export function noteOn(pitch: number, velocity = 100, eventTime?: number): void {
   const st = useProjectStore.getState()
   const session = rec
   const track = session ? st.project.tracks.find((t) => t.id === session.trackId) : noteTrack()
+  const beat = track && session && st.project.id === session.projectId ? midiRecordBeat(eventTime) : null
   void previewNote(pitch, velocity, track, !!track?.instrument?.vst)
-  if (!track || !session || st.project.id !== session.projectId || !recordingHasStarted()) return
+  if (!track || !session || beat === null) return
   if (!session.clipId) {
-    const bar = barAt(st.project, session.startBeat)
+    const bar = barAt(st.project, Math.min(session.startBeat, beat))
     st.addClip(track.id, { startTime: bar.beat, duration: bar.length, notes: [], name: 'Recorded MIDI' })
     session.clipId = useProjectStore.getState().project.tracks.find(t => t.id === track.id)?.clips.at(-1)?.id
     setRecordingClip(session.clipId ?? null)
     st.selectTrack(track.id)
     st.selectClip(session.clipId ?? null)
   }
-  session.held.set(pitch, { beat: currentBeat(), velocity })
+  session.held.set(pitch, { beat, velocity })
 }
 
 /** The key comes up: while recording, the note is written into the clip (which grows bar by bar if needed). */
-export function noteOff(pitch: number): void {
+export function noteOff(pitch: number, eventTime?: number): void {
   const st0 = useProjectStore.getState()
+  const endBeat = rec?.held.has(pitch) ? midiRecordBeat(eventTime) : null
   releaseNote(pitch, rec ? st0.project.tracks.find((t) => t.id === rec!.trackId) : noteTrack())
   if (!rec?.clipId || st0.project.id !== rec.projectId) return
   const h = rec.held.get(pitch)
@@ -101,7 +103,7 @@ export function noteOff(pitch: number): void {
   const st = useProjectStore.getState()
   const clip = st.project.tracks.find((t) => t.id === rec!.trackId)?.clips.find((c) => c.id === rec!.clipId)
   if (!clip) return
-  const end = isPlaying() ? currentBeat() : h.beat + 0.25
+  const end = endBeat ?? h.beat + 0.25
   const startTime = Math.max(0, h.beat - clip.startTime)
   const duration = Math.max(0.0625, end - h.beat)
   st.addNote(rec.trackId, rec.clipId, { pitch, startTime, duration, velocity: h.velocity })

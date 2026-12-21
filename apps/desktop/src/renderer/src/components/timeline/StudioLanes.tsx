@@ -594,9 +594,9 @@ export function TempoLane({ beatWidth, popover }: { beatWidth: number; popover: 
         edit(e, beat, pts.filter(p => p.beat <= beat).at(-1)?.bpm ?? project.bpm)
       }}
       title={tr('Tempo track: double-click to add a tempo change, drag it to move it, right-click to set the BPM or delete it')}
-      style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: 'rgba(16,185,129,0.05)' }}>
+      style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: 'color-mix(in srgb, var(--track-ink) 4%, transparent)' }}>
       <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible' }}>
-        <polyline fill="none" stroke="#10b981" strokeWidth={2}
+        <polyline fill="none" stroke="var(--track-ink)" strokeWidth={1}
           points={pts.flatMap((p, i) => {
             const next = pts[i + 1]?.beat ?? p.beat + 4000
             return [`${p.beat * beatWidth},${yOf(p.bpm)}`, `${next * beatWidth},${yOf(p.bpm)}`]
@@ -607,12 +607,12 @@ export function TempoLane({ beatWidth, popover }: { beatWidth: number; popover: 
           aria-pressed={selection?.kind === 'tempo' && selection.position === p.beat}
           onPointerDown={e => drag(e, p)} onContextMenu={e => edit(e, p.beat, p.bpm)} onDoubleClick={e => edit(e, p.beat, p.bpm)}
           onClick={e => { if (e.detail === 0) edit(e, p.beat, p.bpm) }}
-          style={{ left: Math.max(0, p.beat * beatWidth - 4), top: yOf(p.bpm) - 4 }}>
+          style={{ left: Math.max(0, p.beat * beatWidth - 4), top: yOf(p.bpm) }}>
           <i />{Math.round(p.bpm * 100) / 100}
         </button>
       ))}
       {copyPreview && <span className="tempo-point point-preview" aria-hidden="true"
-        style={{ left: copyPreview.beat * beatWidth - 4, top: yOf(copyPreview.bpm) - 4 }}><i />{copyPreview.bpm}</span>}
+        style={{ left: copyPreview.beat * beatWidth - 4, top: yOf(copyPreview.bpm) }}><i />{copyPreview.bpm}</span>}
     </div>
   )
 }
@@ -635,8 +635,8 @@ export function TakeHeader({ track, lane }: { track: Track; lane: TakeLane }): R
 export function ReturnRow({ r }: { r: ReturnTrack }): React.ReactElement {
   const { updateReturn, removeReturn } = useProjectStore.getState()
   return (
-    <div className="return-row" style={{ display: 'flex', height: RETURN_HEIGHT }}>
-      <div style={{ width: HEADER_WIDTH, flexShrink: 0, position: 'sticky', left: 0, zIndex: 4, boxSizing: 'border-box', borderBottom: '1px solid var(--border)', borderRight: '1px solid var(--border)', borderLeft: '3px solid #0ea5e9', background: 'var(--bg-secondary)', padding: '4px 8px', display: 'flex', flexDirection: 'column', gap: 3 }}>
+    <div className="studio-track-row return-row" style={{ height: RETURN_HEIGHT }}>
+      <div className="studio-track-heading track-subheading">
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           <input defaultValue={r.name} key={r.name} onBlur={(e) => updateReturn(r.id, { name: e.target.value.trim() || r.name })} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
             style={{ flex: 1, minWidth: 0, fontSize: 11, fontWeight: 600, background: 'transparent', border: 'none', color: 'var(--text-primary)' }} title={tr('Return track (rename here)')} />
@@ -660,7 +660,7 @@ export function ReturnRow({ r }: { r: ReturnTrack }): React.ReactElement {
           <input type="range" min={0} max={1} step={0.01} value={r.volume} title={tr('Return volume')} style={{ width: 44, marginLeft: 'auto' }} onChange={(e) => updateReturn(r.id, { volume: Number(e.target.value) })} />
         </div>
       </div>
-      <div style={{ flex: 1, borderBottom: '1px solid var(--border)', background: 'rgba(14,165,233,0.04)', display: 'flex', alignItems: 'center', paddingLeft: 10, fontSize: 10, color: 'var(--text-muted)' }}>
+      <div className="studio-track-lane">
         <button className="btn btn-ghost" style={{ position: 'sticky', left: HEADER_WIDTH + 10 }} onClick={() => useUIStore.getState().setActiveView('mixer')}>
           {tr('Audio FX')} · {r.fx?.length ?? 0}
         </button>

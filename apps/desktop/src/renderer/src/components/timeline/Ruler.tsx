@@ -106,7 +106,7 @@ export function Ruler({ measures, beatWidth, totalBeats, popover }: {
 
   let prevSig = ''
   return (
-    <div ref={ref} style={{ position: 'relative', flex: 1, height: '100%' }}>
+    <div ref={ref} data-zoom-axis="x" style={{ position: 'relative', flex: 1, height: '100%' }}>
       {/* markers */}
       <div title={tr('Double-click: add a marker. Drag a marker to move it, click it to jump there, right-click to rename or delete. Double-click a cycle marker to loop it.')}
         onDoubleClick={(e) => { if (e.target === e.currentTarget) addMarker(snapBeat(beatAt(e.clientX))) }}
@@ -128,7 +128,7 @@ export function Ruler({ measures, beatWidth, totalBeats, popover }: {
       {/* loop brace */}
       <div onPointerDown={loopDown}
         title={tr('Loop: drag here to set the loop range, drag the brace to move it, its edges to resize, click it to switch the loop on or off')}
-        style={{ position: 'absolute', left: 0, right: 0, top: MARKER_H, height: LOOP_H, background: 'var(--bg-secondary)', cursor: 'pointer' }}>
+        style={{ position: 'absolute', left: 0, right: 0, top: MARKER_H, height: LOOP_H, background: 'var(--ruler-surface)', cursor: 'pointer' }}>
         {loop && (
           <div style={{
             position: 'absolute', left: loop.start * beatWidth, width: Math.max(2, (loop.end - loop.start) * beatWidth), top: 2, height: LOOP_H - 4, borderRadius: 3,
@@ -228,7 +228,7 @@ export function SignatureLane({ beatWidth, totalBeats, popover }: {
       placeTimelinePoint({ kind: 'signature', bar: point.index, num: point.num, den: point.den }, target, copy ? 'copy' : 'move')
     }, () => setPreview(null))
   }
-  return <div ref={ref} className="signature-lane" onDoubleClick={edit} onContextMenu={edit}
+  return <div ref={ref} className="signature-lane" data-zoom-axis="x" onDoubleClick={edit} onContextMenu={edit}
     title={tr('Double-click a bar to change its time signature')}
     onPointerDown={e => {
       if (e.button !== 0 || e.target !== e.currentTarget) return

@@ -28,6 +28,7 @@ interface UIState {
   pianoTool: 'draw' | 'select' | 'erase'
   pianoZoom: number
   pianoPitchZoom: number
+  pianoPinchPitch: boolean
   trackZoom: number
   studioVerticalPinch: boolean
   grid: string          // id of a grid size (see edit/grid.ts)
@@ -90,6 +91,7 @@ export const useUIStore = create<UIState>()(
       pianoTool: 'draw',
       pianoZoom: 1,
       pianoPitchZoom: 1,
+      pianoPinchPitch: false,
       trackZoom: 1,
       studioVerticalPinch: false,
       grid: '1/16',

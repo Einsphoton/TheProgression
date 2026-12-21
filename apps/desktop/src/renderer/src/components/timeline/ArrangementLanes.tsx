@@ -9,12 +9,25 @@ import { useProjectStore } from '../../stores/project.store'
 import type { ArrangementRegion, ArrangementRegionRef, Track } from '../../types'
 import { Icon } from '../layout/StudioIcon'
 import { ChordEditor } from './ChordEditor'
+import { readChordSymbol } from '../../edit/chordSymbols'
 import { regionRef, selectedArrangementRegions, writeArrangementRegions, type RegionPlacement } from './arrangementOps'
 import { trackPointer } from './studioLayout'
 
 export interface RegionEdit { trackId: string; beat: number; id?: string; lyrics?: boolean }
 
 export interface RegionDragPreview { items: RegionPlacement[]; moving: ArrangementRegionRef[] }
+
+function ChordNotation({ title }: { title: string }): ReactElement {
+  const chord = readChordSymbol(title)
+  const note = (value: string): string => value.replace('#', '♯').replace('b', '♭')
+  return <bdi className="chord-notation" aria-hidden="true">
+    {chord ? <>
+      <span className="chord-root">{note(chord.root)}</span>
+      {chord.suffix && <sup>{chord.suffix}</sup>}
+      {chord.bass && <span className="chord-bass">/{note(chord.bass)}</span>}
+    </> : title}
+  </bdi>
+}
 
 export function ArrangementLane({ track, beatWidth, edit, menu, trackAt, preview, setPreview }: {
   track: Track
@@ -113,25 +126,26 @@ export function ArrangementLane({ track, beatWidth, edit, menu, trackAt, preview
       edit({ trackId: track.id, beat: Math.max(0, snapDrag(x / beatWidth, e.altKey, beatWidth)) })
     }}>
     {[...stationary, ...moving].map(region => {
-      const title = region.title || tr(region.lyrics ? 'Lyrics' : 'Note')
+      const title = region.title || tr(chord ? 'Chord' : region.lyrics ? 'Lyrics' : 'Note')
       const open = (): void => edit({ trackId: track.id, beat: region.beat, id: region.id })
       const isSelected = selected.includes(region.id)
       return <div className={`arrangement-region ${chord ? 'chord-region' : region.lyrics ? 'lyric-region' : 'memo-region'}${isSelected ? ' selected' : ''}${previewIds.has(region.id) ? ' drag-preview' : ''}`}
-        key={region.id} style={{ left: region.beat * beatWidth, width: Math.max(16, region.duration * beatWidth) }}
+        key={region.id} style={{ left: region.beat * beatWidth, width: chord ? region.duration * beatWidth : Math.max(16, region.duration * beatWidth) }}
         onDoubleClick={e => { e.stopPropagation(); open() }}
         onContextMenu={e => menu(e, region)}
         onPointerDown={e => start(e, region)}>
-        <button type="button" className="arrangement-card" aria-pressed={isSelected} title={region.text ? `${title}\n${region.text}` : title}
+        <button type="button" className="arrangement-card" aria-pressed={isSelected} aria-label={chord ? title : undefined} title={region.text ? `${title}\n${region.text}` : title}
           onFocus={e => {
             if (e.currentTarget.matches(':focus-visible') && !isSelected && !preview)
               useProjectStore.getState().selectArrangement({ kind: 'regions', regions: [{ trackId: track.id, id: region.id }] }, track.id)
           }}
           onClick={e => { if (e.detail === 0) open() }}>
-          <span className="arrangement-card-title">
-            {!chord && <Icon name={region.lyrics ? 'chord' : 'notepad'} size={13} />}
-            <bdi>{title}</bdi>
-          </span>
-          {region.text && <span className="arrangement-card-text" dir="auto">{region.text}</span>}
+          {chord ? <><ChordNotation title={title} /><span className="chord-duration" aria-hidden="true" /></> :
+            <span className="arrangement-card-title">
+              <Icon name={region.lyrics ? 'chord' : 'notepad'} size={13} />
+              <bdi>{title}</bdi>
+            </span>}
+          {!chord && region.text && <span className="arrangement-card-text" dir="auto">{region.text}</span>}
         </button>
         <span className="arrangement-resize start" title={tr('Trim clip start')} onPointerDown={e => start(e, region, 'left')} />
         <span className="arrangement-resize" title={tr('Trim clip end')} onPointerDown={e => start(e, region, 'right')} />

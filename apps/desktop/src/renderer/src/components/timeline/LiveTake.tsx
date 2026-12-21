@@ -25,7 +25,7 @@ export function LiveTake({ trackId, beatWidth, height }: { trackId: string; beat
     const g = c.getContext('2d')!
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
     g.clearRect(0, 0, w, h)
-    g.fillStyle = 'rgba(254,202,202,0.9)'
+    g.fillStyle = 'rgba(239,100,100,0.85)'
     const pk = rec.peaks, mid = h / 2
     if (!pk.length) return
     for (let x = 0; x < w; x++) {
@@ -39,12 +39,10 @@ export function LiveTake({ trackId, beatWidth, height }: { trackId: string; beat
 
   if (!mine) return null
   return (
-    <div title={tr('Recording…')}
-      style={{ position: 'absolute', left: rec.startBeat * beatWidth, top: 6, width, height: h, boxSizing: 'border-box', background: 'rgba(220,38,38,0.28)', border: '1px solid #ef4444', borderRadius: 4, overflow: 'hidden', pointerEvents: 'none', zIndex: 3 }}>
-      <canvas ref={canvas} style={{ position: 'absolute', inset: 0, width: Math.ceil(width), height: h }} />
-      <span style={{ position: 'relative', fontSize: 11, fontWeight: 700, color: '#fff', padding: '2px 8px', whiteSpace: 'nowrap', textShadow: '0 1px 2px #000a', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-        <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#ef4444', boxShadow: '0 0 6px #ef4444' }} />{tr('Recording…')}
-      </span>
+    <div className="region live-take" title={tr('Recording…')}
+      style={{ left: rec.startBeat * beatWidth, top: 6, width, height: h }}>
+      <canvas ref={canvas} style={{ position: 'absolute', inset: '15px 0 0', width: Math.ceil(width), height: Math.max(4, h - 15) }} />
+      <div className="region-title" style={{ height: 15 }}><span>● {tr('Recording…')}</span></div>
     </div>
   )
 }

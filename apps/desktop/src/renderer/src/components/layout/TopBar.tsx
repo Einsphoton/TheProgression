@@ -9,6 +9,7 @@ import { startAnyRecording } from '../../audio/midiRecord'
 import { stopAction } from '../../audio/transport'
 import { historySize, redo, undo } from '../../shortcuts/history'
 import { FileMenu } from './FileMenu'
+import { MetronomeControl } from './MetronomeControl'
 import { runSyncAll, runSyncSelected, selectedAudioIds, useBeatMatch } from '../../beatmatch/store'
 import logo from '../../brand/logo.png'
 import { barAt, beatToSec } from '../../audio/timemap'
@@ -75,8 +76,7 @@ export function TopBar(): React.ReactElement {
   const { t } = useTranslation()
   const {
     isPlaying, isRecording, countingIn, bpm, loading,
-    setBpm, masterVolume, setMasterVolume,
-    toggleMetronome, metronomeEnabled
+    setBpm, masterVolume, setMasterVolume
   } = useAudioStore()
   const project = useProjectStore((s) => s.project)
   const dirty = useProjectStore((s) => s.dirty)
@@ -228,17 +228,7 @@ export function TopBar(): React.ReactElement {
       </div>
 
       <button className="tb-btn cycle-button" aria-pressed={!!project.loop?.enabled} title={tr('Cycle')} onClick={toggleLoop}><Icon name="loop" size={18}/></button>
-      {/* Metronome */}
-      <div className="tb-section">
-        <button
-          className={`tb-btn${metronomeEnabled ? ' active' : ''}`}
-          onClick={toggleMetronome}
-          data-tooltip={t('toolbar.metronome')}
-          style={{ fontSize: 15 }}
-        >
-          ♩
-        </button>
-      </div>
+      <MetronomeControl />
 
       {/* Level meters */}
       <div className="tb-section" style={{ marginLeft: 4 }}>

@@ -1,14 +1,13 @@
 import React, { useEffect, useState } from 'react'
 import { useUIStore } from '../stores/ui.store'
 import { GRID_OPTIONS, gridOf } from './grid'
-import { QUANTIZE_DIALOG_EVENT, defaultGridId, loadOptions, openQuantizeDialog, quantizeSelection, saveOptions, type QuantizeOptions } from './quantize'
+import { QUANTIZE_DIALOG_EVENT, loadOptions, openQuantizeDialog, quantizeSelection, saveOptions, type QuantizeOptions } from './quantize'
 import { Icon } from '../components/layout/StudioIcon'
 import { tr } from '../i18n/tr'
 
 // Grid size, snap switch and quantize: shown in the timeline and in the piano roll.
 export function GridControls({ compact = false, noSnap = false, piano = false }: { compact?: boolean; noSnap?: boolean; piano?: boolean }): React.ReactElement {
   const grid = useUIStore((s) => s.grid)
-  const snap = useUIStore((s) => s.snap)
   const setGrid = useUIStore((s) => s.setGrid)
   const [msg, setMsg] = useState<string | null>(null)
 
@@ -21,15 +20,15 @@ export function GridControls({ compact = false, noSnap = false, piano = false }:
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
       <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{tr('Grid')}</span>
-      <select value={grid} onChange={(e) => { setGrid(e.target.value); e.target.blur() }} style={{ fontSize: 11 }} title={tr('Grid size (Ctrl+1 narrower, Ctrl+2 wider)')}>
-        {GRID_OPTIONS.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+      <select aria-label={tr('Grid')} value={grid} onChange={(e) => { setGrid(e.target.value); e.target.blur() }} style={{ fontSize: 11 }} title={tr('Grid size (Ctrl+1 narrower, Ctrl+2 wider)')}>
+        {GRID_OPTIONS.map((g) => <option key={g.id} value={g.id}>{tr(g.label)}</option>)}
       </select>
       {!noSnap && <SnapButton />}
       <button className="btn btn-ghost" style={{ fontSize: 11, padding: '3px 10px' }}
         onClick={() => setMsg(quantizeSelection(undefined, piano).what)} title={tr('Quantize the selected clip or notes with the saved settings (Q)')}>
         {tr('Quantize')}
       </button>
-      <button className="btn btn-ghost" style={{ fontSize: 11, padding: '3px 8px' }} onClick={() => openQuantizeDialog(piano)} title={tr('Quantize settings (Ctrl+Shift+U)')}>⚙</button>
+      <button className="btn btn-ghost" aria-label={tr('Quantize settings')} style={{ fontSize: 11, padding: '3px 8px' }} onClick={() => openQuantizeDialog(piano)} title={tr('Quantize settings (Ctrl+Shift+U)')}>⚙</button>
       {msg && <span style={{ fontSize: 11, color: 'var(--green)', maxWidth: 360, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={msg}>{msg}</span>}
     </span>
   )
@@ -39,11 +38,11 @@ export function GridControls({ compact = false, noSnap = false, piano = false }:
 export function QuantizeDialog(): React.ReactElement | null {
   const [open, setOpen] = useState(false)
   const [piano, setPiano] = useState(false)
-  const [o, setO] = useState<QuantizeOptions>(loadOptions())
+  const [o, setO] = useState<QuantizeOptions>(loadOptions)
   const [msg, setMsg] = useState<string | null>(null)
 
   useEffect(() => {
-    const show = (e: Event): void => { setPiano((e as CustomEvent<boolean>).detail); setO({ ...loadOptions(), grid: defaultGridId() }); setMsg(null); setOpen(true) }
+    const show = (e: Event): void => { setPiano((e as CustomEvent<boolean>).detail); setO(loadOptions()); setMsg(null); setOpen(true) }
     window.addEventListener(QUANTIZE_DIALOG_EVENT, show)
     return () => window.removeEventListener(QUANTIZE_DIALOG_EVENT, show)
   }, [])
@@ -57,9 +56,9 @@ export function QuantizeDialog(): React.ReactElement | null {
         <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5 }}>
           {tr('MIDI: the notes of the selected clip (or the selected note) move toward the grid. Audio: the clip start is snapped to the grid\n          (the rhythm inside the recording is not changed).')}
         </div>
-        <label style={row}>{tr('Grid')}
+        <label style={row}>{tr('Quantize to')}
           <select value={o.grid} onChange={(e) => setO({ ...o, grid: e.target.value })}>
-            {GRID_OPTIONS.filter((g) => g.beats > 0 && g.beats < 4).map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+            {GRID_OPTIONS.filter((g) => g.beats > 0).map((g) => <option key={g.id} value={g.id}>{tr(g.label)}</option>)}
           </select>
         </label>
         <label style={row}>{tr('Strength')} {Math.round(o.strength * 100)} %
@@ -75,6 +74,7 @@ export function QuantizeDialog(): React.ReactElement | null {
         {msg && <div style={{ fontSize: 12, color: 'var(--green)' }}>{msg}</div>}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <button className="btn btn-ghost" onClick={() => setOpen(false)}>{tr('Close')}</button>
+          <button className="btn btn-ghost" onClick={() => { saveOptions(o); setOpen(false) }}>{tr('Save')}</button>
           <button className="btn btn-primary" onClick={apply}>{tr('Apply')}</button>
         </div>
       </div>

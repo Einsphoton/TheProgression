@@ -11,8 +11,8 @@ import type { Note } from '../../types'
 import { gridLineStride, minLength, snapBeat, snapStep } from '../../edit/grid'
 import { GridControls } from '../../edit/GridControls'
 import { TimeGrid } from '../../edit/TimeGrid'
-import { CountInSelect } from '../common/CountInSelect'
-import { useEditorZoom, ZoomSlider } from '../../edit/editorZoom'
+import { PinchAxisButton, useEditorZoom, ZoomSlider } from '../../edit/editorZoom'
+import { anchoredScroll } from '../../edit/zoomGeometry'
 import { pianoFocus, PIANO_SELECT_ALL } from '../timeline/studioOps'
 import { useMidiHw } from '../../midi/hardware'
 import { tr, trf } from '../../i18n/tr'
@@ -53,8 +53,8 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
   const octave = useMidiHw((s) => s.octave)
   const setOctave = useMidiHw((s) => s.setOctave)
   const zoom = useUIStore((s) => s.pianoZoom)
-  const setZoom = useUIStore((s) => s.setPianoZoom)
   const pitchZoom = useUIStore((s) => s.pianoPitchZoom)
+  const pinchPitch = useUIStore(s => s.pianoPinchPitch)
   const noteHeight = 14 * pitchZoom
   const keyWidth = 16 * pitchZoom
   const beat = useAudioStore((s) => s.currentBeat)
@@ -86,20 +86,30 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
   const allNotes = clip?.notes
   const notes = React.useMemo(() => allNotes?.filter(note => noteOverlapsClip(note, clip?.duration ?? 0)) ?? [], [allNotes, clip?.duration])
   const beatWidth = BEAT_WIDTH * zoom
-  const zoomAt = useEditorZoom(scrollRef, (axis, factor, at) => {
-    const el = scrollRef.current!
-    const time = turned ? axis === 'y' : axis === 'x'
-    const current = time ? zoom : pitchZoom
-    const next = Math.min(time ? 4 : 2.5, Math.max(time ? 0.25 : 0.55, current * factor))
-    if (next === current) return
-    if (time) setZoom(next)
-    else useUIStore.setState({ pianoPitchZoom: next })
-    const position = axis === 'x' ? el.scrollLeft : el.scrollTop
-    return (position + at) * next / current - at
-  }, turned ? 0 : PIANO_WIDTH)
   const clipStart = clip?.startTime ?? 0
   const clipBeats = clip?.duration ?? 4
   const gridBeats = Math.max(16, Math.ceil(clipBeats) + 4)
+  const pinchAxis = turned !== pinchPitch ? 'y' : 'x'
+  const { zoomAt, bindZoomSurface } = useEditorZoom(scrollRef, {
+    pinchAxis, left: turned ? 0 : PIANO_WIDTH, bottom: turned ? KEYS_HEIGHT : 0,
+    change(axis, factor, anchor, scroll) {
+      const ui = useUIStore.getState()
+      const time = turned ? axis === 'y' : axis === 'x'
+      const current = time ? ui.pianoZoom : ui.pianoPitchZoom
+      const next = Math.min(time ? 4 : 2.5, Math.max(time ? 0.25 : 0.55, current * factor))
+      if (next === current) return
+      if (time) ui.setPianoZoom(next)
+      else useUIStore.setState({ pianoPitchZoom: next })
+      if (turned && time) {
+        const available = Math.max(0, (scrollRef.current?.clientHeight ?? 0) - KEYS_HEIGHT)
+        return anchoredScroll(scroll, anchor, current, next, {
+          before: Math.max(0, available - gridBeats * BEAT_WIDTH * current),
+          after: Math.max(0, available - gridBeats * BEAT_WIDTH * next)
+        })
+      }
+      return anchoredScroll(scroll, anchor, current, next)
+    }
+  })
 
   const measures = React.useMemo(() => bars(project, clipStart + gridBeats)
     .filter(b => b.beat + b.length > clipStart), [project, clipStart, gridBeats])
@@ -115,7 +125,7 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
     const pitches = notes.map((n) => n.pitch)
     const centre = pitches.length ? (Math.min(...pitches) + Math.max(...pitches)) / 2 : 60
     if (turned) {
-      el.scrollLeft = Math.max(0, centre * keyWidth - el.clientWidth / 2)
+      el.scrollLeft = Math.max(0, (centre + 0.5) * keyWidth - el.clientWidth / 2)
       el.scrollTop = el.scrollHeight                      // the start of the clip is at the bottom, on the keys
     } else el.scrollTop = Math.max(0, (TOTAL_PITCHES - 1 - centre) * noteHeight - el.clientHeight / 2)
     // only when another clip or track is shown, or the view is turned
@@ -367,7 +377,6 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
           style={{ padding: '3px 10px', borderRadius: 4, border: `1px solid ${recording ? 'var(--red)' : 'var(--border)'}`, background: recording ? 'var(--red)' : 'var(--bg-primary)', color: recording ? 'white' : 'var(--red)', cursor: 'pointer', fontSize: 11, fontWeight: 700 }}>
           ● {countingIn ? tr('Counting in…') : recording ? tr('Recording…') : tr('Rec')}
         </button>
-        <CountInSelect />
         {!compact && <><button title={tr('Save this clip as a MIDI file (.mid) for other programs')} disabled={!clip}
           onClick={() => { if (clip) void exportMidiClip(track.id, clip.id) }}
           style={{ padding: '3px 10px', borderRadius: 4, border: '1px solid var(--border)', background: 'var(--bg-primary)', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: 11, whiteSpace: 'nowrap' }}>
@@ -422,14 +431,16 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
           min={turned ? 0.55 : 0.25} max={turned ? 2.5 : 4} set={value => zoomAt('x', value / (turned ? pitchZoom : zoom))} />
         <ZoomSlider axis="y" label="Piano Roll vertical zoom" value={turned ? zoom : pitchZoom}
           min={turned ? 0.25 : 0.55} max={turned ? 4 : 2.5} set={value => zoomAt('y', value / (turned ? zoom : pitchZoom))} />
+        <PinchAxisButton axis={pinchAxis} onClick={() => useUIStore.setState({ pianoPinchPitch: !pinchPitch })} />
       </div>
 
+      <div className="piano-zoom-surface" ref={bindZoomSurface}>
       {turned ? (
         // turned: one column per note, the keyboard across the bottom, time running upwards (the notes come down onto the keys)
-        <div ref={scrollRef} style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
-          <div style={{ width: TOTAL_PITCHES * keyWidth, position: 'relative' }}>
+        <div className="editor-scroll piano-scroll" ref={scrollRef} style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
+          <div className="piano-turned-content" style={{ width: TOTAL_PITCHES * keyWidth }}>
             <div ref={gridRef} onPointerDown={onGridDown}
-              style={{ height: gridBeats * beatWidth, position: 'relative', cursor: tool === 'draw' ? 'crosshair' : 'default', touchAction: 'none' }}>
+              style={{ height: gridBeats * beatWidth, flexShrink: 0, position: 'relative', cursor: tool === 'draw' ? 'crosshair' : 'default', touchAction: 'none' }}>
               {Array.from({ length: TOTAL_PITCHES }, (_, pitch) => (
                 <div key={pitch} data-bg="1" style={{
                   position: 'absolute', left: pitch * keyWidth, top: 0, bottom: 0, width: keyWidth, boxSizing: 'border-box',
@@ -465,14 +476,14 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
               )}
             </div>
             {/* the keyboard: stays at the bottom while the notes scroll */}
-            <div style={{ position: 'sticky', bottom: 0, height: KEYS_HEIGHT, zIndex: 3, display: 'flex', borderTop: '2px solid var(--border-mid)', background: '#111' }}>
+            <div data-zoom-axis="x" style={{ position: 'sticky', bottom: 0, height: KEYS_HEIGHT, flexShrink: 0, zIndex: 3, display: 'flex', borderTop: '2px solid var(--border-mid)', background: '#111' }}>
               {Array.from({ length: TOTAL_PITCHES }, (_, pitch) => {
                 const black = isBlack(pitch)
                 const lit = litKeys.has(pitch)
                 return (
                   <div key={pitch}
-                    onPointerDown={(e) => { if (e.button !== 0) return; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); noteOn(pitch, 100) }}
-                    onPointerUp={() => noteOff(pitch)} onPointerCancel={() => noteOff(pitch)}
+                    onPointerDown={(e) => { if (e.button !== 0) return; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); noteOn(pitch, 100, e.timeStamp) }}
+                    onPointerUp={e => noteOff(pitch, e.timeStamp)} onPointerCancel={e => noteOff(pitch, e.timeStamp)}
                     title={`${noteName(pitch)} · ${tr('Play this note. While recording (● or Ctrl+R), what you play here becomes notes in the clip.')}`}
                     style={{ width: keyWidth, flexShrink: 0, boxSizing: 'border-box', cursor: 'pointer', position: 'relative', borderRight: '1px solid #444',
                       background: black ? 'linear-gradient(#f4f4f4 0 0) bottom / 100% 40% no-repeat, #1b1b1b' : '#f4f4f4' }}>
@@ -486,7 +497,7 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
         </div>
       ) : (
       <>
-      <div className="piano-ruler" style={{ marginLeft: PIANO_WIDTH }} onPointerDown={e => {
+      <div className="piano-ruler" data-zoom-axis="x" style={{ marginLeft: PIANO_WIDTH }} onPointerDown={e => {
         if (e.button !== 0) return
         const local = (e.clientX - e.currentTarget.getBoundingClientRect().left + scrollX) / beatWidth
         seek(clipStart + Math.min(gridBeats, Math.max(0, snapBeat(local, e.altKey))))
@@ -498,16 +509,16 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
         </div>
         <i style={{ left: playheadX - scrollX }} />
       </div>
-      <div ref={scrollRef} onScroll={(e) => setScrollX((e.target as HTMLDivElement).scrollLeft)} style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
+      <div className="editor-scroll piano-scroll" ref={scrollRef} onScroll={e => setScrollX(e.currentTarget.scrollLeft)} style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
         <div style={{ display: 'flex', width: PIANO_WIDTH + gridWidth, height: TOTAL_PITCHES * noteHeight, position: 'relative' }}>
-          <div style={{ width: PIANO_WIDTH, flexShrink: 0, position: 'sticky', left: 0, zIndex: 3, borderRight: '1px solid var(--border)' }}>
+          <div data-zoom-axis="y" style={{ width: PIANO_WIDTH, flexShrink: 0, position: 'sticky', left: 0, zIndex: 3, borderRight: '1px solid var(--border)' }}>
             {Array.from({ length: TOTAL_PITCHES }, (_, i) => {
               const pitch = TOTAL_PITCHES - 1 - i
               const black = isBlack(pitch)
               return (
                 <div key={pitch}
-                  onPointerDown={(e) => { if (e.button !== 0) return; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); noteOn(pitch, 100) }}
-                  onPointerUp={() => noteOff(pitch)} onPointerCancel={() => noteOff(pitch)}
+                  onPointerDown={(e) => { if (e.button !== 0) return; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); noteOn(pitch, 100, e.timeStamp) }}
+                  onPointerUp={e => noteOff(pitch, e.timeStamp)} onPointerCancel={e => noteOff(pitch, e.timeStamp)}
                   title={tr('Play this note. While recording (● or Ctrl+R), what you play here becomes notes in the clip.')} 
                   className={`piano-key${black ? ' black' : ''}${litKeys.has(pitch) ? ' lit' : ''}`} style={{ height: noteHeight }}>
                   {pitch % 12 === 0 && <span style={{ fontSize: 9, color: black ? '#888' : '#555' }}>{noteName(pitch)}</span>}
@@ -566,7 +577,7 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
 
       {/* velocity lane: one bar per note, drag a bar up or down (selected notes move together) */}
       {clip && !turned && (
-        <div style={{ height: VEL_HEIGHT, flexShrink: 0, display: 'flex', borderTop: '1px solid var(--border)', background: 'var(--bg-secondary)', overflow: 'hidden' }}>
+        <div data-zoom-axis="x" style={{ height: VEL_HEIGHT, flexShrink: 0, display: 'flex', borderTop: '1px solid var(--border)', background: 'var(--bg-secondary)', overflow: 'hidden' }}>
           <div style={{ width: PIANO_WIDTH, flexShrink: 0, fontSize: 10, fontWeight: 600, color: 'var(--text-secondary)', padding: '4px 3px', boxSizing: 'border-box', borderRight: '1px solid var(--border)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', wordBreak: 'break-word', lineHeight: 1.15 }}>
             <span>{tr('Velocity')}</span>
             <span style={{ fontSize: 9, fontWeight: 400, color: 'var(--text-muted)' }}>127 · 1</span>
@@ -596,6 +607,7 @@ export function PianoRoll({ compact = false }: { compact?: boolean } = {}): Reac
           </div>
         </div>
       )}
+      </div>
     </div>
   )
 }

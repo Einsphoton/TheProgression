@@ -23,16 +23,17 @@ One row, the functions in groups (on a narrow window it wraps):
 | **+ Track ▾** | adds an **audio track**, a **MIDI track** or a **return track** (a shared reverb or delay; every track sends to it with its send knob) |
 | **Import audio…** | wav, mp3, flac, ogg, m4a, aiff onto a track (dragging files from Explorer works too); MIDI files (.mid) become MIDI tracks |
 | **↖ ✂ 🧲** | the tools: ↖ pointer (select, move, trim), ✂ scissors (click a clip to cut it there, or drag over a range, also over several tracks, to cut it out as its own clip; on the grid, Alt: exactly; afterwards the pointer is back), 🧲 grid on / off |
-| **Grid, Quantize, ⚙** | grid from 1 bar to 1/64, triplets; the 🧲 button switches the grid off (yellow: everything moves freely, Ctrl+4); hold **Alt** to move freely once. Zoomed in far (up to 16×) the grid is magnetic: clips snap only near a grid line and move steplessly in between, for lining up beats. With the grid off, **← →** move the selected clip by one pixel |
+| **Grid, Quantize, ⚙** | Grid sets the displayed subdivisions and edit snap from 1 bar to 1/64, including triplets. The 🧲 button turns snapping off (Ctrl+4), and **Alt** temporarily bypasses snapping. At high zoom, clips snap near a grid line and move freely between lines. With snapping off, **← →** nudge the selected clip. Open ⚙ to choose and save the separate **Quantize to** resolution used by **Quantize** and **Q**. |
 | **⟳ Loop** | loop (cycle) on/off; drag the range in the strip under the markers |
 | **Punch in / Punch out** | recording starts / stops at the loop range |
-| **Count-in** | off or 1–4 bars of clicks before MIDI or audio recording from a stopped transport. This setting is also next to Record in the Piano Roll. |
 | **+ Marker** | a marker at the playhead |
 | **Tempo / Time signature** | show the project-wide tempo and time signature tracks |
 | **Zoom ↕ − + ⤢** | set all track heights, zoom out or in horizontally, or fit the whole song |
 | **Master FX** | shows the effects on the master (built in or VST plugins, after all tracks); see [[Mixer]] |
 | **Export** | quick export of the whole song as WAV or MP3 |
 | **⋯** | **Channel** (the channel tab of the selected track: colour, volume, pan, mute/solo, the **instrument** of a MIDI track, effects, sends, group, automation, meter), **Sync all to … BPM** / **Sync N selected** (brings all audio, or the selected clips together, in time with the master BPM: [[Beat Matching and Sync]]), **Beat match…** (measures the selected audio clip and offers to sync it) |
+
+Click the arrow beside the metronome in the top transport bar to set **Count-in** to Off or 1–4 bars. It plays before MIDI or audio recording from a stopped transport.
 
 </details>
 
@@ -54,7 +55,8 @@ Under the tracks (when no Piano Roll or Mixer panel is open below):
 - **Select several clips:** Ctrl+click or Shift+click, drag a frame, or **Ctrl+A**. A bar shows *N clips selected* with **Sync together**, **Consolidate**, **Loop selection**, **Group tracks** and **Clear selection**.
 - **Ctrl+C / Ctrl+X / Ctrl+V:** paste at the playhead; pressing again puts the next copy right behind. **Ctrl+D** duplicates right after the clip (loops line up without a gap).
 - **Split at the playhead:** Ctrl+E (Cubase Alt+X). **Delete:** Del (Ctrl+Z brings it back).
-- **Track height:** drag the lower edge of a track up or down. The **↕** slider scales all track heights. Turn on **Vertical pinch** in the Studio toolbar to zoom track heights with a two-finger pinch anywhere over the arrangement. You can also use Shift + pinch or Option (Alt) + two-finger scroll. With **Vertical pinch** off, pinching over the timeline zooms horizontally and pinching over the headers zooms vertically.
+- **Track height:** drag a track's lower edge or use the **↕** slider to scale all tracks.
+- **Trackpad zoom in Studio and Piano Roll:** pinch over the grid to zoom along the time axis by default. Use **Pinch ↔ / ↕** to set the default axis for the grid, or hold **Shift** before pinching to switch axes for that gesture. The ruler targets time. The track headers target track height and the piano keys target pitch. Hold **Option** (**Alt**) and swipe with two fingers horizontally or vertically to zoom in that screen direction. Swiping without a modifier scrolls.
 - **Rename a track:** double-click its name. **Reorder:** drag the `⋮⋮` grip. **Quantize a selected MIDI clip:** press **Q**. The same shortcut can quantize several selected clips in one edit.
 - **On the clip** (audio): the white squares at the top corners set the fade in and out (drag inwards), the line across the clip is its volume (drag up or down); double-click resets.
 - **Clip tools** (selected audio clip; in the detail area, or above the tracks when it is folded away or a panel is open below): gain, fade in/out, **Song tempo** (the tempo the song itself was made at, not the project tempo; correct it only if the measurement is off), **SYNC**, **MASTER**.
@@ -66,7 +68,7 @@ Under the tracks (when no Piano Roll or Mixer panel is open below):
 
 - Open **+ Track** to add **Folder**, **Chord track** or **Notes & lyrics**, or to show **Tempo track** and **Time signature track**.
 - **Folder:** drag a track header onto the folder and use the disclosure arrow to collapse or expand it. Use **Take out of folder** in the track menu to move a track out. Folders organize the arrangement independently of audio routing.
-- **Chord track:** chord symbols are centered on teal cards. Right-click an empty spot and choose **Add chord…**. Play a chord on a MIDI keyboard with **Notes** enabled to fill in the symbol. You can also set the root, quality, extension and bass note in **Chord Editor**, or type a symbol such as `F#m7` or `C/E`. **Audition chord** plays the voicing shown on the keyboard. Double-click a chord to edit it, or drag either edge to set its duration.
+- **Chord track:** the dot marks the chord change and the line shows how long the chord lasts. The suffix and slash bass sit alongside the root. Hover over a short chord to read its full symbol. Right-click an empty spot and choose **Add chord…**. Play a chord on a MIDI keyboard with **Notes** enabled to fill in the symbol. You can also set the root, quality, extension and bass note in **Chord Editor**, or type a symbol such as `F#m7` or `C/E`. **Audition chord** plays the voicing shown on the keyboard. Double-click a chord to edit it, or drag either edge to set its duration.
 - **Notes & lyrics:** right-click an empty spot and choose **Add note…** or **Add lyrics…**. Enter an optional title and multiline text. Use **+** to add a card at the playhead. Drag the card to move it, drag either edge to change its length, or double-click it to edit it.
 - **Copy cards:** click a chord, note or lyric card to select it. Shift-click to select several. Use **Ctrl+C / Ctrl+V** (**⌘C / ⌘V** on Mac) to paste at the playhead, or hold **Alt / Option** while dragging to place a copy. To paste at a specific position, right-click an empty spot on a matching track and choose **Paste here**.
 - **Tempo and time signature:** double-click in the corresponding lane to enter a change. Click an existing point to select it, then copy and paste at the playhead or hold **Alt / Option** while dragging a copy. Signature changes start on a bar boundary.

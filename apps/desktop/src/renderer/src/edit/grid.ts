@@ -1,4 +1,4 @@
-// The grid: how far things jump when moved, trimmed or drawn, and how notes are quantized.
+// The edit grid: the lines shown in the editor and the snap positions for moving, trimming and drawing.
 // Like in Ableton Live: a grid size, a switch for snapping, and Alt while dragging for a free (stepless) move.
 import { useUIStore } from '../stores/ui.store'
 

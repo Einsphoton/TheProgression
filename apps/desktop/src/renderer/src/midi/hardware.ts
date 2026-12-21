@@ -179,7 +179,7 @@ export function captureMidiNotes(onNotes: (pitches: number[]) => void): () => vo
 }
 
 /** one message from a device (exported for tests) */
-export function onMessage(name: string, data: Uint8Array, portId = name): void {
+export function onMessage(name: string, data: Uint8Array, portId = name, eventTime?: number): void {
   const [status, d1 = 0, d2 = 0] = Array.from(data)
   const special = specialKey(data)                        // transport buttons sent as MMC, start / stop or program change
   if (special) {
@@ -208,7 +208,7 @@ export function onMessage(name: string, data: Uint8Array, portId = name): void {
   if (key && (kind === 0xb0 || isOn || isOff)) useMidiHw.setState({ last: { device: name, key, value: d2 } })
   if (isOff && previous) {
     held.delete(noteKey)
-    if (!previous.capture) noteOff(previous.pitch)
+    if (!previous.capture) noteOff(previous.pitch, eventTime)
     return
   }
   if (kind === 0xb0 && (d1 === 120 || d1 === 123)) {
@@ -238,8 +238,8 @@ export function onMessage(name: string, data: Uint8Array, portId = name): void {
     const capture = previous ? previous.capture : noteCapture
     held.set(noteKey, { portId, pitch: p, capture })
     if (capture) capture.onNotes?.([...held.values()].filter(note => note.capture === capture).map(note => note.pitch))
-    else noteOn(p, d2)
-  } else if (isOff && !noteCapture) noteOff(d1)
+    else noteOn(p, d2, eventTime)
+  } else if (isOff && !noteCapture) noteOff(d1, eventTime)
 }
 
 // ── connection ────────────────────────────────────────────────────────────────
@@ -257,7 +257,7 @@ function refreshPorts(): void {
 
 function hook(input: MIDIInput): void {
   const name = input.name ?? '?'
-  input.onmidimessage = (e: MIDIMessageEvent) => { if (e.data) onMessage(name, e.data, input.id) }
+  input.onmidimessage = (e: MIDIMessageEvent) => { if (e.data) onMessage(name, e.data, input.id, e.timeStamp) }
   openWithRetry(input)
 }
 

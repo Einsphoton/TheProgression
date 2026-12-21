@@ -1,7 +1,6 @@
 // Quantization. For MIDI: notes move toward the grid (strength 100 % = exactly on it). For audio there are no
 // notes to move, so the clip itself is snapped (its start, by the same strength).
 import { useProjectStore } from '../stores/project.store'
-import { useUIStore } from '../stores/ui.store'
 import { GRID_OPTIONS, gridOf } from './grid'
 import type { Note } from '../types'
 import { noteOverlapsClip } from '../audio/clipWindow'
@@ -107,10 +106,4 @@ export function quantizeSelection(o: QuantizeOptions = loadOptions(), useSelecte
 export const QUANTIZE_DIALOG_EVENT = 'ams:quantize-dialog'
 export const openQuantizeDialog = (useSelectedNotes: boolean): void => {
   window.dispatchEvent(new CustomEvent(QUANTIZE_DIALOG_EVENT, { detail: useSelectedNotes }))
-}
-
-// handy default: start from the grid currently shown, if it is a real one
-export function defaultGridId(): string {
-  const g = useUIStore.getState().grid
-  return gridOf(g).beats > 0 ? g : loadOptions().grid
 }
